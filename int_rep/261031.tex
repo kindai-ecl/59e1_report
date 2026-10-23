@@ -1,0 +1,1543 @@
+\documentclass[uplatex,dvipdfmx]{jsarticle}
+\usepackage{url}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, fit, backgrounds}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+% 図表が入りきらずページ下部が大きく空くのを防ぐ。
+% 本文の占有率の下限を下げ、1ページに置ける図表数を増やす。
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.85}
+\renewcommand{\textfraction}{0.06}
+\renewcommand{\floatpagefraction}{0.75}
+\setcounter{topnumber}{3}
+\setcounter{bottomnumber}{2}
+\setcounter{totalnumber}{5}
+\renewcommand{\baselinestretch}{0.97}
+\setlength{\textfloatsep}{12pt plus 2pt minus 2pt}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+% 第4章の小節をまとめた際に生じる第4階層の見出しにも番号を付ける。
+\setcounter{secnumdepth}{4}
+% longtable のキャプション区切りを、通常の表と同じ全角空白へそろえる。
+\makeatletter
+\def\LT@makecaption#1#2#3{%
+  \LT@mcol\LT@cols c{\hbox to\z@{\hss\parbox[t]\LTcapwidth{%
+    \sbox\@tempboxa{#1{#2\hskip1zw}#3}%
+    \ifdim\wd\@tempboxa>\hsize
+      #1{#2\hskip1zw}#3%
+    \else
+      \hbox to\hsize{\hfil\box\@tempboxa\hfil}%
+    \fi
+    \endgraf\vskip\baselineskip}%
+  \hss}}}
+\makeatother
+\floatname{algorithm}{アルゴリズム}
+\renewcommand{\algorithmicrequire}{\textbf{入力:}}
+\renewcommand{\algorithmicensure}{\textbf{出力:}}
+% 脚注番号を上付き数字（例：である1。）で示す。
+\renewcommand{\thefootnote}{\arabic{footnote}}
+\InputIfFileExists{git_revision.tex}{}{%
+  \newcommand{\ReportGitCommit}{未設定}%
+  \newcommand{\ReportGitTag}{未設定}%
+}
+\AtBeginDvi{%
+  % IPAex TrueTypeをUnicodeで埋め込み、閲覧環境に依存しない日本語表示と
+  % 検索・コピーを可能にする（TeX Liveのipaexパッケージを使用）。
+  \special{pdf:mapline uprml-h unicode ipaexm.ttf}%
+  \special{pdf:mapline uprml-hq unicode ipaexm.ttf}%
+  \special{pdf:mapline uprml-v unicode ipaexm.ttf -w 1}%
+  \special{pdf:mapline upgbm-h unicode ipaexg.ttf}%
+  \special{pdf:mapline upgbm-hq unicode ipaexg.ttf}%
+  \special{pdf:mapline upgbm-v unicode ipaexg.ttf -w 1}%
+  \special{pdf:tounicode UTF8-UTF16}%
+}
+
+\begin{document}
+
+\pagestyle{empty}
+
+\begin{center}
+\vspace*{1cm}
+\large
+{\LARGE 卒業研究報告書}\\
+\vspace*{0.8cm}
+題目\\
+\vspace*{1cm}
+\parbox{15.5cm}{\centering\LARGE
+収集画像から生成したRTI・部分画像を用いた\\[2mm]
+マルチモーダルLLMによるPTP包装識別}\\
+\vspace{3mm}
+
+\vspace*{3cm}
+指導教員\\
+\vspace*{0.3cm}
+\underline{\LARGE 森山　真光　准教授}\\
+\vspace*{3cm}
+報告者\\
+\vspace*{0.3cm}
+
+{23--1--211--0009}\\
+\vspace*{0.3cm}
+\underline{\Huge 呉竹　櫂人}\\
+\vspace*{0.5cm}
+近畿大学情報学部情報学科\\
+\vspace*{2cm}
+令和8年10月31日提出\\
+\end{center}
+
+\newpage
+\normalsize
+
+
+\clearpage
+\begin{center}
+{\bf \Large 概要}
+\end{center}
+
+薬剤の取り違えは，患者の健康被害につながるおそれがある．PTP包装を画像から識別する先行研究には，250薬剤について計36,000枚を撮影した例がある\cite{han2021blister}．本研究の目的は，各薬剤の表裏各1枚の収集画像だけで，完品（シート全体）や断片（数錠に切り離したシート）のPTP包装の実写画像から薬剤名を識別できるようにすることである．そのために，Webから集めた表裏各1枚の収集画像から，全体画像，表裏を結合したRTI（Re-oriented Two-sided Image，向き補正済み両面画像），部分画像を作る．これらに画像拡張を加えて，マルチモーダルLLM（画像と文章を扱う大規模言語モデル）をLoRAで追加学習する．
+
+単剤の主結果は，RTIを含む全画像を学習に使い，独立の3エポックで学習した条件（主条件M）である．乱数の初期値（シード）を変えた3回の学習で，41薬剤の実写画像287枚（以下，内部開発評価画像）を評価した．3回の平均正解率は99.54\%，標本標準偏差は0.40ポイントであった．各回の正解数は287枚中287枚，285枚，285枚であった．完品29枚は3回とも全て正解し，断片258枚では258枚，256枚，256枚に正解した．この条件は，RTIの有無とエポック数を変えた20条件を同じ287枚で比べて選んだため，高めに出ている可能性がある（第\ref{sec:rti_epoch}節）．
+
+追加学習していないQwen3.5-4Bは287枚中3枚に正解し，従来の主結果（ver4条件D）の280枚より有意に低かった．主条件Mより前に主結果としていた条件（当初の主結果）は，同じ画像と同じ短文プロンプトを与えたGemini 3.8 Flashの238枚より，3回の学習とも有意に高い正解率であった．一方，41薬剤の候補一覧を与えたGeminiの283枚とは有意差がなかった．ただし，候補一覧付きは入力条件が異なる．
+
+部分画像の枚数を0枚から14枚に増やすと，平均正解率は80.95\%から99.19\%に上がり，部分画像がない条件との差は3回とも有意であった．ただし，学習に使う画像の枚数も増えており，部分画像の内容の効果と枚数の効果は分けられていない．RTIの有無による差は，3回そろっては確認できなかった．学習薬剤数を100薬剤に増やすと，当初の主結果と同じ設定では96.75\%（3回の合計833/861）であった．1000薬剤では，学習率$2\times10^{-4}$で51.10\%に下がり，学習率を$5\times10^{-5}$にした1回の学習では88.15\%であった．いずれも評価したのは既知の41薬剤である．小型のQwen3.5-0.8Bでは，4Bの出力を教える蒸留を用いた条件が，学習の最後の端数の更新を除いて学習し直すと98.03\%に達したが，4Bの99.54\%には届かなかった．4Bの画像部分を接続した0.8Bのモデルは，iPhone上でも動作した．
+
+複数薬剤については，内部開発評価画像を再利用して作った合成画像800枚を評価した．当初の主結果のモデルでは，最大10候補にすべての正解薬剤が含まれた画像は，3回とも790枚であった．正解の薬剤数だけ候補を残す方式の平均正解率は，当初の主結果で85.00\%，主条件Mで81.63\%であった．未知薬剤への回答を保留する仕組みは別の2条件で評価したが，未知58枚中4枚と2枚で誤回答が残った．
+
+以上より，41薬剤では，完品と断片を含めて目的を達成した．ただし，1000薬剤では正解率を保てず，0.8Bは4Bに届かなかった．本研究により，41薬剤の範囲では，多数の画像を撮影しなくても識別できる見通しを得た．推論は手元のGPU（RTX 4070 Ti SUPER）で実行でき，画像を外部サービスへ送らずに使える．さらに，手元のGPUだけでなくiPhone上でも動作した（iPhoneでの精度評価はしていない）．iPhoneで動かしたのは，薬剤部からスマートフォンで完結する方がよいという要望があったためである．今後の課題は，600薬剤で正解率を保つこと，0.8Bを4Bに近づけること，未知薬剤への回答保留，および実写の複数薬剤画像の識別である．
+\newpage
+
+{\small
+\tableofcontents
+}
+\clearpage
+\setcounter{page}{1}
+\pagestyle{plain}
+
+
+%----------------------------------------------------------------------
+\section{序論}
+%----------------------------------------------------------------------
+
+薬剤の取り違えや用量の誤りは，患者に重い健康被害を与えるおそれがある\cite{who_medication}．
+PTP包装を画像から識別する支援手法も研究されている\cite{han2021blister}．
+しかし，先行研究では250薬剤について計36,000枚を撮影しており，薬剤を増やすたびに多くの撮影が必要になる\cite{han2021blister}．
+そこで本研究では，各薬剤の表裏各1枚の収集画像だけで，完品（シート全体）や断片（数錠に切り離したシート）のPTP包装の実写画像から薬剤名を識別できるようにすることを目的とする．
+そのために，収集画像から表裏を結合した画像（RTI：Re-oriented Two-sided Image，向き補正済み両面画像）と部分画像を作り，画像拡張を加える．これらの画像を用いて，マルチモーダルLLMをLoRAにより追加学習する方法を提案する．
+
+\subsection{研究背景}
+
+薬剤の取り違えや誤服用は，患者の健康被害につながる．
+世界保健機関（World Health Organization：WHO）は，投薬に関連する回避可能な健康被害の削減を国際的な目標としている\cite{who_medication}．
+医療現場では，外箱や薬袋がない状態で薬剤を鑑別する場合があり，錠剤の形状，刻印，色，PTP（Press Through Package）包装上の印字などを手掛かりとする．
+末次らは，AI画像解析錠剤識別システムを持参薬の鑑別に導入し，作業時間の短縮とタスク・シフトの可能性を報告している\cite{suetsugu2026ai}．
+PTP包装についても，専用の撮影装置で表裏を撮影し，画像から識別する手法が提案されている\cite{han2021blister}．
+
+\subsection{問題点}
+
+薬剤画像の認識に関する先行研究は，学習用の薬剤画像データセットを構築して手法を評価している\cite{heo2023pill,usuyama2020epillid}．
+HanらのPTP包装識別では，250薬剤について計36,000枚を撮影しており，時間と人手の制約も挙げている\cite{han2021blister}．
+このため，対象の薬剤を増やすたびに，多くの撮影が必要になる．
+学習画像が不足する場合は，幾何変換や色変換によって学習画像の多様性を高める画像拡張が用いられる．
+
+\subsection{目的と提案手法}
+
+本研究は，1薬剤につきフルシートの表面1枚と裏面1枚を学習元とし，そこから派生画像を生成する構成を提案する．
+収集画像から，表裏を結合したRTIと，1錠区画などの部分画像を作り，画像拡張を加えて，マルチモーダルLLMをLoRAで追加学習する．
+この構成では，残存錠数や切り出し範囲を変えた学習用写真を個別に撮影する必要がない．
+この目的に対し，次の5つの研究課題を設定する．
+
+\begin{enumerate}
+\setlength{\itemsep}{0pt}
+  \item 表裏各1枚だけで，完品と断片をどこまで識別できるか．
+  \item 追加学習しないモデルより正確に識別できるか．
+  \item 部分画像とRTIは，それぞれどれだけ寄与するか．
+  \item 学習する薬剤を増やすと，正解率はどうなるか．
+  \item モデルを小さくしても識別できるか．
+\end{enumerate}
+
+単剤の薬剤名識別の正解率を求め，追加学習していないモデルや外部サービスと比較する．
+さらに，複数の薬剤が写る合成画像の識別と，未知薬剤への回答保留も調べる．
+新しい薬剤への一般化，臨床利用，実写の複数薬剤画像に対する性能，および総作業時間の削減量は，評価の対象外とする．
+
+本報告書の構成は次のとおりである．
+第\ref{sec:related}章では，関連研究と，本研究で用いる技術および検定法を述べる．
+第\ref{sec:method}章では，収集画像から薬剤名を識別する提案手法と，評価方法を示す．
+第\ref{sec:results}章では，実験結果と考察を述べる．
+第\ref{sec:conclusion}章では，結論と今後の課題を述べる．
+
+\clearpage
+\section{関連研究・関連技術}\label{sec:related}
+%----------------------------------------------------------------------
+
+\subsection{薬剤画像の認識}
+
+Heoらは，錠剤の刻印，形状，色を認識し，薬剤データベースを検索する手法を提案している\cite{heo2023pill}．
+Usuyamaらは，約13,000枚から成る公開データセットePillIDを構築し，大半のクラスで参照画像が片面1枚しかない条件で，メトリクス学習による識別に取り組んでいる\cite{usuyama2020epillid}．
+これらの研究は，1クラス当たりの参照画像が少ない点で本研究と近い．
+一方，識別する対象は錠剤本体であり，参照画像と照合する方式であるため，識別できるのは参照画像が登録されたクラスに限られる．
+Menahaらは，錠剤や包装の画像を入力し，Google Geminiを用いた薬剤識別支援システムを提案している\cite{menaha2024gemini}．
+この手法は外部サービスを用いるプロンプト型であり，本研究は重みを取得できるモデルを追加学習する点で異なる．
+
+Hanらは，専用の撮影装置でPTP包装の表面と裏面を同時に撮影し，向きと大きさを正規化した両面画像（RTI）を畳み込みニューラルネットワークへ入力して識別している\cite{han2021blister}．
+本研究は，両面を統合するこの着想をRTIとして採用する．
+一方，専用装置を用いず，部分的なPTP包装画像も対象とし，マルチモーダルLLMが薬剤名を文字列として生成する点が異なる．
+また，本研究は左右結合後の画像を448$\times$448画素の正方形へリサイズするため，結合前の縦横比を保持しない．
+
+表\ref{tab:related_comparison}に，関連研究と本研究の相違を示す．
+本研究は，収集したPTP包装画像から派生画像を生成し，マルチモーダルLLMを追加学習する点に特徴がある．
+
+\begin{table}[htbp]
+  \centering
+  \caption{関連研究と本研究の位置付け}
+  \label{tab:related_comparison}
+  \footnotesize
+  \renewcommand{\arraystretch}{1.1}
+  \setlength{\tabcolsep}{3.5pt}
+  \begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{1.7cm}|>{\raggedright\arraybackslash}p{1.6cm}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}X|>{\centering\arraybackslash}p{1.3cm}|}
+    \hline
+    研究 & 対象 & 主な入力 & 手法 & 専用装置 \\ \hline
+    Heoら\cite{heo2023pill} & 錠剤 & 錠剤画像 & 刻印・外観認識とデータベース検索 & 不要 \\ \hline
+    Usuyamaら\cite{usuyama2020epillid} & 錠剤 & 片面1枚の参照画像と実利用画像 & 画像の特徴の近さを学習する手法 & 不要 \\ \hline
+    Menahaら\cite{menaha2024gemini} & 錠剤・包装 & 錠剤・包装画像とプロンプト & 外部サービスのGeminiによる生成 & 不要 \\ \hline
+    Hanら\cite{han2021blister} & PTP包装 & 専用装置で撮影した表裏 & RTIとCNN & 必要 \\ \hline
+    本研究 & PTP包装 & PTP包装の表裏・部分画像と共通プロンプト & RTI・部分画像とQwen3.5-4B（マルチモーダルLLM）のLoRA追加学習 & 不要 \\ \hline
+  \end{tabularx}
+\end{table}
+
+\subsection{マルチモーダルLLM}\label{sec:vlm}
+
+画像とテキストを同一モデルで扱うモデルは，視覚言語モデル（Vision-Language Model：VLM）と呼ばれる．
+本報告書では，大規模言語モデルを基盤とし，画像とプロンプトを入力して文字列を生成する視覚言語モデルを，マルチモーダルLLMと呼ぶ．
+マルチモーダルLLMは，視覚エンコーダ，射影部，言語モデルのデコーダから構成される．
+視覚エンコーダは入力画像を特徴ベクトルの列に変換し，射影部はその出力を言語モデルの表現空間へ写像する．
+デコーダは文字列を逐次生成するため，分類ラベルの番号ではなく薬剤名という文字列を出力できる．
+PTP包装では，文字情報と外観情報の双方が識別の手掛かりとなるため，両者を同一モデルで扱えるマルチモーダルLLMを採用する．
+
+本研究では，Qwen3.5-4Bの特定のリビジョンを用いる\cite{qwen35model}．
+第\ref{sec:small_model}節では，小型のQwen3.5-0.8Bも用いる．
+入力画像に「この錠剤は何という薬ですか？薬剤名だけで答えてください。」というプロンプトを与え，出力を薬剤クラス名と照合する．
+
+\subsection{LoRA}
+
+LoRA（Low-Rank Adaptation）は，事前学習済みモデルの重みを固定し，低ランク行列だけを追加学習する手法である\cite{hu2022lora}．
+元の重み行列を$W_0 \in \mathbb{R}^{d \times k}$とすると，学習後の変換は式\eqref{eq:lora}で表す．
+
+\begin{equation}
+  h = \left(W_0 + \frac{\alpha}{r}BA\right)x,
+  \quad
+  A \in \mathbb{R}^{r \times k},
+  \quad
+  B \in \mathbb{R}^{d \times r}
+  \label{eq:lora}
+\end{equation}
+
+ここで，$x \in \mathbb{R}^{k}$は入力，$h \in \mathbb{R}^{d}$は出力，$r$はランク，$\alpha$はスケーリング係数（以下，係数）であり，更新量の倍率を調整する．
+$r$を大きくすると学習可能パラメータ数が増え，$\alpha/r$が元の重みに加える変化の大きさを定める．
+
+\subsection{未知入力の保留}
+
+選択的分類は，確信できない入力への回答を保留し，回答率と誤り率を調整する考え方である\cite{geifman2017selective}．
+薬剤鑑別では，未知薬剤を既知薬剤として回答すると危険な誤回答になり得るため，この考え方に基づく保留機構を信頼ゲートと呼ぶ．
+信頼ゲートは，モデル自身の出力だけを判断の材料とする単純な構成であり，分布外入力の検出手法との優劣までは扱わない．
+
+\subsection{知識蒸留}\label{sec:kd}
+
+知識蒸留は，大きな教師モデルの出力を，小さな生徒モデルに真似させて学習させる手法である\cite{hinton2015distilling}．
+生徒モデルは，正解ラベルによる損失に加えて，温度で滑らかにした教師モデルの出力との違いを表す損失で学習する．
+本研究では，4Bのモデルを教師，0.8Bのモデルを生徒として，第\ref{sec:small_model}節で用いる．
+
+\subsection{McNemar検定}\label{sec:mcnemar}
+
+McNemar検定は，同じ対象に対する2つの条件の正誤を比べる検定であり，一方の条件だけが正解した対象の数と，他方の条件だけが正解した対象の数の差が偶然によるものかを調べる\cite{mcnemar1947note}．
+本研究では，同じ画像に対する2つの条件の正誤を比べるために用いる．使い方は第\ref{sec:single_eval}節に示す．
+
+%----------------------------------------------------------------------
+\clearpage
+\section{収集画像からの薬剤名識別と評価方法}\label{sec:method}
+%----------------------------------------------------------------------
+
+\subsection{処理の全体像}
+
+図\ref{fig:pipeline}に，提案手法の処理をUMLのアクティビティ図として示す．
+図は学習側と評価側の2つの区画に分ける．
+学習側では，Webから収集した表裏のPTP包装画像から背景を除去し，向きと大きさをそろえる．
+続いて，RTIと各面の部分画像を作り，各実験条件で定めた画像拡張を適用して，マルチモーダルLLMをLoRAで追加学習する．
+学習時は，画像と共通のプロンプトを入力し，正解薬剤名を回答として与える．
+評価側では，学習に使用していない実写の評価画像を448$\times$448画素へ正規化して入力し，学習時と同じプロンプトで薬剤名を生成する．
+生成した薬剤名を正解ラベルと照合し，正解率を算出する．
+
+本報告書の単剤の主結果は，RTI，全体画像，部分画像のすべてを学習に用いる主条件Mである．
+主条件Mより前に主結果としていた条件を，当初の主結果（r16\_a128）と呼ぶ．
+さらに前に主結果としていた条件を，従来の主結果（ver4条件D）と呼ぶ（verは，第\ref{sec:ver1_v9}節で述べる収集画像学習の各版の名前である）．
+各条件の設定は，第\ref{sec:lora_train}節に示す．
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    scale=0.66, transform shape,
+    act/.style={
+      draw, rounded corners=3mm, align=center, text width=3.9cm,
+      minimum height=1.0cm, font=\small, fill=blue!6, inner sep=3pt
+    },
+    pact/.style={
+      draw, rounded corners=3mm, align=center, text width=2.95cm,
+      minimum height=1.0cm, font=\small, fill=blue!6, inner sep=3pt
+    },
+    eact/.style={
+      draw, rounded corners=3mm, align=center, text width=3.9cm,
+      minimum height=1.0cm, font=\small, fill=orange!8, inner sep=3pt
+    },
+    bar/.style={draw, fill=black, minimum width=5.0cm, minimum height=1.5mm, inner sep=0pt},
+    ini/.style={circle, fill=black, minimum size=3.4mm, inner sep=0pt},
+    fl/.style={-{Stealth[length=2.6mm]}, thick},
+    ofl/.style={-{Stealth[length=2.6mm]}, thick, dashed},
+    lane/.style={draw=black!55, thick},
+    lanehd/.style={font=\small\bfseries}
+  ]
+    % --- スイムレーン ---
+    \begin{scope}[on background layer]
+      \fill[blue!3]   (-3.85, 1.45) rectangle (3.85, -12.00);
+      \fill[orange!3] ( 3.85, 1.45) rectangle (11.55, -12.00);
+    \end{scope}
+    \draw[lane] (-3.85, 1.45) rectangle (3.85, -12.00);
+    \draw[lane] ( 3.85, 1.45) rectangle (11.55, -12.00);
+    \draw[lane] (-3.85, 0.75) -- (11.55, 0.75);
+    \node[lanehd] at (0,     1.10) {学習側};
+    \node[lanehd] at (7.70,  1.10) {評価側};
+
+    % --- 学習側 ---
+    \node[ini]  (st1) at (0, 0.15) {};
+    \node[act]  (a1)  at (0, -1.25) {Webからの収集画像の取得\\（表面1枚・裏面1枚）};
+    \node[act]  (a2)  at (0, -2.85) {背景除去と\\向き正規化 $T(\cdot)$};
+    \node[bar]  (fk)  at (0, -3.95) {};
+    \node[pact] (a3)  at (-1.85, -5.05) {RTIの生成\\（条件により使用）};
+    \node[pact] (a4)  at ( 1.85, -5.05) {面別部分画像の生成};
+    \node[bar]  (jn)  at (0, -6.15) {};
+    \node[act]  (a5)  at (0, -7.25) {画像拡張};
+    \node[act]  (a6)  at (0, -8.85) {画像＋プロンプト→正解薬剤名\\を用いたLoRA追加学習};
+
+    \draw[fl] (st1) -- (a1);
+    \draw[fl] (a1)  -- (a2);
+    \draw[fl] (a2)  -- (fk);
+    \draw[fl] (-1.85,-4.03) -- (a3);
+    \draw[fl] ( 1.85,-4.03) -- (a4);
+    \draw[fl] (a3) -- (-1.85,-6.07);
+    \draw[fl] (a4) -- ( 1.85,-6.07);
+    \draw[fl] (jn) -- (a5);
+    \draw[fl] (a5) -- (a6);
+
+    % --- 評価側 ---
+    \node[ini]  (st2) at (7.70, 0.15) {};
+    \node[eact] (b1)  at (7.70, -1.25) {実写の評価画像\\の入力};
+    \node[eact] (b2)  at (7.70, -2.85) {背景除去と\\448 $\times$ 448画素への正規化};
+    \node[eact] (b3)  at (7.70, -8.85) {画像＋プロンプトから\\薬剤名を生成する};
+    \node[eact] (b4)  at (7.70, -10.45) {正解ラベルとの照合と\\正解率の算出};
+    \node[circle, draw, thick, minimum size=5.2mm, inner sep=0pt] (fin) at (7.70, -11.75) {};
+    \fill (fin.center) circle (1.5mm);
+
+    \draw[fl] (st2) -- (b1);
+    \draw[fl] (b1)  -- (b2);
+    \draw[fl] (b2)  -- (b3);
+    \draw[fl] (b3)  -- (b4);
+    \draw[fl] (b4)  -- (fin);
+    \draw[ofl] (a6) -- node[above, font=\footnotesize, align=center, pos=0.5, yshift=1pt]
+      {学習済みLoRAアダプタ} (b3);
+  \end{tikzpicture}
+  \caption{提案手法の処理を示すUMLアクティビティ図（学習側と評価側を区画で分離）}
+  \label{fig:pipeline}
+\end{figure}
+
+\subsection{学習画像の生成}
+
+薬剤ごとに，PTP包装の表面と裏面を確認できるフルシート画像をWebから集め，これを収集画像と呼ぶ．
+採用前に，薬剤名，含量，面の種別，フルシートであることを目視で確認する．
+収集画像と，後述する内部開発評価画像287枚の間に，完全に一致する画像ファイルは含まれていない．
+
+Hanらは，向きを補正した表裏の画像を左右に結合した画像をRTIと呼んでいる\cite{han2021blister}．
+図\ref{fig:rti}に，表面画像と裏面画像からRTIを作成する手順を示す．
+薬剤$d$のフルシートの表面画像を$I_{d,f}$，裏面画像を$I_{d,b}$とする．
+両画像から背景を除去してPTP包装の凸包を抽出し，透視変換によって向きと大きさをそろえる．
+正規化関数を$T(\cdot)$，左右結合を$\Vert$とすると，薬剤$d$のRTIは式\eqref{eq:rti}で表す．
+\begin{equation}
+  I^{\mathrm{RTI}}_d =
+  \operatorname{Resize}_{448 \times 448}
+  \left(T(I_{d,b}) \Vert T(I_{d,f})\right)
+  \label{eq:rti}
+\end{equation}
+
+RTIでは，裏面を左，表面を右へ配置する．
+RTIは切り出しの基準にも使い，学習へ含めるかどうかは実験条件ごとに定める．
+主条件MはRTIを学習に含め，当初の主結果r16\_a128は含めない．
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures_261031/rti_hospital.png}
+  \caption[表面・裏面の写真からRTIを作成する手順]{表面・裏面の写真からRTIを作成する手順．当初の主結果r16\_a128ではRTIそのものは学習しない．説明のため，大学病院薬剤部で撮影したキャブピリン配合錠の写真に，学習画像の生成と同じ処理を適用した例である．実際の学習にはWebから集めた画像を用いており，この写真は学習には使っていない（評価用の写真である）．}
+  \label{fig:rti}
+\end{figure}
+
+各面から，フルシート1枚，1錠区画8枚，縦2分割画像2枚，縦4分割画像4枚を生成し，これらを基画像と呼ぶ．
+1錠区画は，各面の前景外接矩形へ薬剤ごとに定めた固定格子を当て，左上から行優先で最大8枚を切り出したものである．
+縦2分割画像と縦4分割画像は，前景外接矩形を高さ方向へ等分した水平帯である．
+この切り出しは既知のPTP配列に基づく固定規則であり，任意の包装に対する一般的な錠剤セル検出器ではない．
+通常の薬剤で生成する基画像数$N_d$は，RTIを含めて式\eqref{eq:base_count}の31枚となる（レボフロキサシン錠500mgは，錠剤セル数の制約により1錠区画が各面5枚で25枚）．
+41薬剤の基画像は，式\eqref{eq:base_total}の合計1,265枚であり，RTIを除くと1,224枚である．
+
+\begin{equation}
+  N_d = 1 + 2(1 + 8 + 2 + 4) = 31
+  \label{eq:base_count}
+\end{equation}
+
+\begin{equation}
+  N_{\mathrm{base}} = 40 \times 31 + 1 \times 25 = 1{,}265
+  \label{eq:base_total}
+\end{equation}
+
+図\ref{fig:exp82_training_images}に，RTIを除いた1薬剤分の学習用画像30枚の例を示す．
+30枚は，各面のフルシート1枚，縦2分割画像2枚，縦4分割画像4枚，1錠区画8枚を，表裏の2面分あわせたものであり，RTIを学習に含める条件ではRTIの1枚が加わる．
+アルゴリズム\ref{alg:image_generation}に，基画像生成の手順を示す．
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures_261031/exp82_training_images_hospital.png}
+  \caption[写真・RTI・学習用画像30枚の例]{写真，RTI，学習用画像30枚の例（全体（フルシート）2枚，1/2区画（縦2分割）4枚，1/4区画（縦4分割）8枚，1錠区画16枚）．RTIはこの30枚に含めていない．説明のため，大学病院薬剤部で撮影したキャブピリン配合錠の写真に，学習画像の生成と同じ処理を適用した例である．実際の学習にはWebから集めた画像を用いており，この写真は学習には使っていない（評価用の写真である）．}
+  \label{fig:exp82_training_images}
+\end{figure}
+
+\begin{algorithm}[H]
+  \caption{収集画像からの基画像生成}
+  \label{alg:image_generation}
+    \begin{algorithmic}[1]
+    \REQUIRE 薬剤$d$の表面画像$I_{d,f}$，裏面画像$I_{d,b}$
+    \ENSURE 基画像集合$\mathcal{D}_d$
+    \STATE $\mathcal{D}_d \gets \emptyset$
+    \STATE 表裏画像から背景を除去し，PTP包装の凸包を抽出する
+    \STATE 透視変換により，表裏画像の向きと大きさを正規化する
+    \STATE 裏面を左，表面を右へ配置してRTIを生成する
+    \STATE 生成したRTIを$\mathcal{D}_d$へ追加する
+    \STATE 正規化した表裏フルシートを$\mathcal{D}_d$へ追加する
+    \FOR{面$s \in \{f,b\}$}
+      \STATE $T(I_{d,s})$の前景外接矩形へ薬剤$d$に対応する固定格子を設定する
+      \STATE 格子区画に対応する部分画像を，左上から行優先で最大8枚生成する
+      \STATE 前景外接矩形を高さ方向へ2等分し，水平帯を2枚生成する
+      \STATE 前景外接矩形を高さ方向へ4等分し，水平帯を4枚生成する
+      \STATE 生成画像を$\mathcal{D}_d$へ追加する
+    \ENDFOR
+    \STATE 各画像を448 $\times$ 448の黒背景へ配置する
+    \RETURN $\mathcal{D}_d$
+  \end{algorithmic}
+\end{algorithm}
+
+\subsection{画像拡張}
+
+本報告書では，2種類の画像拡張セット（各17種）を用いる．
+主条件Mと当初の主結果r16\_a128は，回転12条件（0度から330度まで30度刻み）と明度5条件（倍率0.8，0.9，1.0，1.1，1.2）からなる\texttt{v3\_17}を用いる．
+回転と明度変化は別々に適用するため，拡張数は式\eqref{eq:augmentation}の17となる．
+0度回転と明度倍率1.0は画素値が同一だが，別レコードとして1回ずつ提示する．
+
+\begin{equation}
+  \mathcal{A}_{v3}
+  =
+  \left(
+    R_{0},R_{30},\ldots,R_{330},
+    B_{0.8},B_{0.9},B_{1.0},B_{1.1},B_{1.2}
+  \right)
+  \label{eq:augmentation}
+\end{equation}
+
+従来の主結果ver4条件Dは，撮影時の変動を模擬する別の17種（\texttt{acquisition\_17}）を用いる．
+内訳は，無変換1条件，回転6条件，明度2条件，コントラスト2条件，ガンマ2条件，台形歪み2条件，ぼかし1条件，ノイズ1条件である．
+ver4条件Dでは，1エポック当たりの総提示数が1,265$\times$17$=$21,505枚，5エポックで107,525枚となる．
+
+\subsection{LoRA学習}\label{sec:lora_train}
+
+基盤モデルには，第\ref{sec:vlm}節のQwen3.5-4Bを用いる．
+画像サイズは448$\times$448画素とし，プロンプトと正解薬剤名を学習ペアとする．
+モデル重みはBF16で読み込み，LoRAのドロップアウト率は0.05とする．
+LoRAの対象は，ver4条件C以降では，\texttt{q\_proj}，\texttt{k\_proj}，\texttt{v\_proj}，\texttt{o\_proj}，\texttt{gate\_proj}，\texttt{up\_proj}，\texttt{down\_proj}とする．
+学習率は$2.0 \times 10^{-4}$とし，最適化にはAdamWを用いる．
+実効バッチサイズは128であり，小さなバッチ（マイクロバッチ）ごとに勾配を計算してためたうえで，合計128枚で1回更新する．
+損失は，プロンプトをマスクし，回答文字列と終端トークンの部分だけで計算する．
+推論では貪欲法を用い，最大生成長を32トークンとする．
+
+単剤の主結果である主条件Mは，ランク16，係数128，\texttt{v3\_17}を用い，RTIを含む基画像1,265枚を，基盤モデルから独立に3エポック学習する．
+シード（乱数の初期値）を42，43，44と変えて3回学習し，総提示数は1,265枚$\times$17種$\times$3エポック$=$64,515枚である．
+当初の主結果r16\_a128は，ランク16，係数128，\texttt{v3\_17}を用い，RTIを含まない基画像1,224枚で，シード42，43，44の3回学習する．
+総提示数は，RTIを含むver4条件Dと同じ107,525枚（1,265枚$\times$17種$\times$5エポック）に固定し，1エポック当たりの提示数が1,224$\times$17$=$20,808枚であるため，実効エポック数は約5.17となる．
+従来の主結果ver4条件Dは，ランク16，係数32，\texttt{acquisition\_17}，5エポック，シード42の1回学習である．
+3条件は，RTIの有無，画像拡張セット，係数および総提示数が異なる（主条件Mの環境と設定は表\ref{tab:environment}に示す）．
+
+\subsection{評価方法}
+
+評価には，単剤の内部開発評価画像（287枚），隙間のない合成複数薬剤画像（固定800枚），信頼ゲートの既知画像と未知画像を用いる．
+各評価集合の内容は，以下の各項で述べる．
+
+\subsubsection{単剤評価}\label{sec:single_eval}
+
+単剤評価には，41薬剤の実写画像287枚を用いる．
+撮影は近畿大学病院薬剤部（以下，大学病院薬剤部）で行った．
+本報告書では，学習条件の比較にも使用したこの287枚を，内部開発評価画像と呼ぶ．
+内部開発評価画像は，収集画像から構成したLoRA学習集合には含めていない．
+一方，同じ287枚を条件検討に反復使用しており，研究初期の実画像方式では一部を学習にも用いた．
+そのため，条件決定後に初めて使用する独立最終評価集合ではない．
+表面212枚，裏面75枚であり，完品（フルシート）29枚と，錠剤が1錠から9錠まで残った断片258枚を含み，1クラス当たりの枚数は3枚から10枚でクラス間に偏りがある．
+学習元の収集画像とは撮影条件が異なる．
+図\ref{fig:internal_eval_examples}に，撮影元画像と，背景除去・向き補正・448画素正方形化後のモデル入力の対応例を示す．
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.86\linewidth]{figures_261006/internal_eval_examples.png}
+  \caption[内部開発評価画像の撮影元画像とモデル入力]{内部開発評価画像の撮影元画像（上段）とモデル入力（下段）の対応例．（a）（b）は表面フルシート，（c）（d）は裏面フルシート，（e）（f）は表面1錠，（g）（h）は表面4錠である．大学病院薬剤部で撮影した画像を，著者が保存済みデータから再配置した．}
+  \label{fig:internal_eval_examples}
+\end{figure}
+
+文字列$s$にNFKC正規化と小文字化を適用し，空白と記号を除去した結果を$g(s)$とする．
+一致判定$M(a,b)$は，$g(a)=g(b)$，または$g(a)$が$g(b)$の部分文字列である場合に真とする．
+画像$x_i$に対してモデルが生成した回答を$\hat{y}_i$，正解ラベルを$y_i$として，正解率は式\eqref{eq:top1}で求める．
+
+\begin{equation}
+  \operatorname{Accuracy}
+  =
+  \frac{1}{n}
+  \sum_{i=1}^{n}
+  \mathbf{1}\!\left(M(y_i,\hat{y}_i)\right)
+  \label{eq:top1}
+\end{equation}
+
+ここで，$n=287$は評価画像数，$\mathbf{1}$は判定が真なら1，偽なら0となる関数である．百分率では式\eqref{eq:top1}の値を100倍する．
+この判定は，正規化後の文字列が正解名と全く同じ場合だけを正解とする採点（完全一致採点）より緩いため，保存済みの予測を完全一致採点でも数え直し，正解数の違いを確認する（結果は第\ref{sec:env_data}節）．
+
+同じ画像に対する2つの条件の正誤は，対応のある二値データとしてMcNemar検定（両側の正確検定）で比較する．
+学習を3回行った条件では，シードごとに検定し，多重比較の補正は行わず，各検定を$p<0.05$で判定する．
+3回すべてで有意なら「3回とも有意」，一部のシードだけで有意なら「シードにより結果が割れた」，どのシードでも有意でなければ「有意差なし」とする．
+有意差なしは，2条件が同等であることを示すものではない．
+また，同じ薬剤の写真が複数あるため287枚は互いに独立ではなく，検定結果は今回の287枚についての比較として扱う．
+
+\subsubsection{比較実験}
+
+追加学習前の基準として，LoRAを適用していないQwen3.5-4Bを，ver4条件Dと同じ287枚，入力形式，プロンプト，生成条件で評価する．
+プロンプトに候補一覧は含めず，採点は正解薬剤名が出力に含まれていれば正解とする包含採点とし，比較対象はver4条件Dである．
+
+外部サービスとの比較には，Gemini 3.8 Flashの短文条件，Gemini 3.8 Flashの候補一覧付き条件，およびGemini 3.5 Flashの短文条件を用いる．
+短文条件では，Qwenと同じ画像と同じプロンプトを入力し，候補を与えない．
+候補一覧付き条件では，41薬剤の一覧から1つを選ばせる．
+いずれもQwenの評価と同じ前処理済み448$\times$448画素の画像を入力し，温度0，最大出力トークン4096で，287枚を各1回評価した保存予測を，LoRAなしと同じ包含採点で用いる．
+Geminiとの比較対象は，当初の主結果r16\_a128である．
+
+\subsubsection{信頼ゲート}
+
+信頼ゲートは，モデルが生成した薬剤名を3段階で確認し，1つでも満たさなければ回答を保留する仕組みである．
+第1段階では，出力が学習した41薬剤の名前と一致することを確認する．
+第2段階では，回転，反転，明度などを加えた11視点のテスト時拡張を行い，多数決の結果がTop-1と一致し，一致率がしきい値以上であることを確認する．
+第3段階では，生成の確信度がしきい値以上であることを確認する．
+
+既知薬剤には内部開発評価画像287枚を用い，校正集合139枚と最終評価集合148枚に事前に分割する．
+未知薬剤には，学習した41薬剤に含まれない薬剤の収集画像125枚を用い，薬剤ラベル単位で校正集合67枚と最終評価集合58枚に事前分割する．
+未知薬剤に対して既知薬剤名を回答することを，危険通過と呼ぶ．
+しきい値は校正集合だけで決め，最終評価集合の推論前に固定する．
+決め方は，既知薬剤の誤回答を0件，未知薬剤の危険通過を67枚中3枚以下とする制約下で，既知薬剤への正しい回答数を最大にすることである．
+信頼ゲートは，ver4条件D（ランク16・係数32）とver6（ランク32・係数64）へ適用し，しきい値の流用を調べる比較にはver4条件C（ランク16・係数32）も用いる．
+
+\subsubsection{隙間のない合成複数薬剤画像}\label{sec:zero_gap_method}
+
+薬剤数が未知の複数薬剤入力に対する予備的な評価として，隙間のない撮影元画像のタイルを合成した画像（固定800枚）を用いる．
+撮影元画像は，内部開発評価画像287枚のうち35薬剤の52枚であり，残る6薬剤は含まれない．
+撮影元画像を768$\times$1024画素へ縦横比を保ってリサイズし，タイル間隔と外周余白を0画素として連結する．
+薬剤数は2，3，5，8の4条件，各200枚，計800枚である．
+検出器には薬剤数，配置および薬剤名を入力しない．
+Cannyエッジ検出と輪郭抽出で候補領域を作り，前景強度の高い順に最大10領域を残し，各領域を黒背景448$\times$448画素へ整形して単剤モデルへ入力する．
+
+最大10候補に正解薬剤がすべて含まれていれば，余分な予測を許して画像を成功とする方式を，Top-10方式と呼ぶ．
+Top-10方式は過検出を罰しない．
+同じ推論結果から，正解薬剤数$N$を既知として，候補の1位から$N$位だけを残し，正解薬剤と1対1で完全に一致した画像を成功とする方式を，Top-N方式と呼ぶ．
+Top-N方式は，評価時点でのみ既知となる$N$を用いるため，薬剤数が未知の実運用での性能を示すものではない．
+
+%----------------------------------------------------------------------
+\clearpage
+\section{実験結果・考察}\label{sec:results}
+%----------------------------------------------------------------------
+
+
+\subsection{実験環境と評価データ}\label{sec:env_data}
+
+主条件Mの実験環境と設定を表\ref{tab:environment}に示す．
+他の2条件との環境の違いは，当初の主結果のPythonが3.12.3であった点だけである．
+3条件の学習には，NVIDIA H100を1台ずつ使用した．
+固定800枚に対する当初の主結果r16\_a128と主条件Mの評価は，NVIDIA GeForce RTX 4070 Ti SUPER（VRAM 15.992 GiB）で推論のみを行い，Python 3.12.14，PyTorch 2.11.0+cu128，Transformers 5.14.1，PEFT 0.19.1，CUDA 12.8を用いた．
+第\ref{sec:k1000}節の1000薬剤の学習はH100で行い，第\ref{sec:small_model}節の0.8Bの計算機は同節に示す．
+モデルリビジョンとシードは固定したが，計算の再現性を確保する設定にしなかったため，学習をやり直しても全く同じ結果になるとは限らない．
+本研究は人を対象とする実験ではなく，評価画像はPTP包装だけを写した画像であり，患者を識別できる情報は含まれなかった．
+
+\begin{table}[htbp]
+  \centering
+  \caption{主条件Mの実験環境と設定}
+  \label{tab:environment}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{|>{\raggedright\arraybackslash}p{3.0cm}|>{\raggedright\arraybackslash}p{11.0cm}|}
+    \hline
+    GPU／OS／Python & NVIDIA H100（VRAM 93.096 GiB）1台／Linux 6.8.0／Python 3.13.5 \\ \hline
+    主要ライブラリ & PyTorch 2.11.0+cu128，CUDA 12.8，Transformers 5.14.1，PEFT 0.19.1 \\ \hline
+    基盤モデル & Qwen/Qwen3.5-4B，リビジョン\texttt{851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a} \\ \hline
+    LoRA／画像拡張 & ランク16，係数128，BF16／\texttt{v3\_17}，RTIを学習に含む \\ \hline
+    基画像数／総提示数 & 1,265枚／64,515枚（独立3エポック，実効3.00） \\ \hline
+    バッチ／シード & マイクロバッチ16，勾配累積8，実効128／42，43，44 \\ \hline
+  \end{tabular}
+\end{table}
+
+内部開発評価画像の撮影元画像はすべて3,024$\times$4,032画素のPNG形式で，保存先のフォルダ名から，撮影日は2026年4月9日と読み取れた．
+撮影端末，距離，角度，照明および背景は保存記録から確認できなかったため，推測で補わなかった．
+学習元の収集画像は，各薬剤の表面1枚と裏面1枚，計82枚とした．
+
+評価の判定規則について，保存済み予測を完全一致採点で数え直した．
+その結果，単剤の正解数は，ver4条件D，ver4条件C，ver6，ver7で287枚中それぞれ280枚，283枚，286枚，284枚となり，包含判定の集計値と変わらず，主条件Mの60回の学習（第\ref{sec:rti_epoch}節）でも，包含判定だけで正解となった画像は0件であった．
+
+\subsection{初期実画像方式と収集画像学習への移行}
+
+研究初期には，撮影した287枚を撮影画像単位で213枚の学習用と74枚の評価用に分け，Qwen3.5-4BをLoRAで追加学習した．
+拡張を17倍にした条件では74枚中74枚，11倍にした条件では72枚に正解し，287枚の5分割交差検証を統合した結果は283/287（98.6\%）であった．
+学習元の画像数を1枚，2枚，4枚，全て（5枚から8枚）と変えた比較（6枚以上撮影した33薬剤の固定評価79枚，シード42の1回）では，正解率は67.1\%，87.3\%，91.1\%，98.7\%であり，必要撮影枚数を確定する結果ではなかった．
+薬剤を追加するたびに複数の学習用実画像を撮影する負担が，対象薬剤数を増やすうえでの課題となったため，フルシート表裏の収集画像を学習元とする方式へ移行した．
+
+\subsection{収集画像学習ver1からver9}\label{sec:ver1_v9}
+
+収集画像学習では，いずれも同じ内部開発評価画像287枚を評価し，基画像の構成と学習設定を段階的に変更した．
+図\ref{fig:ver_lineage}に，各版（ver）の関係と単剤正解率を示す．
+いずれもシード42の1回の学習による値であった．
+ver1からver4条件Aでは，モデルを4ビットに量子化して学習するQLoRAを用いた\footnote{ver1はRTIと1錠区画を基画像とした最初の版，ver4条件Aはver3の設定を基準に学習を再構成した条件である．}．
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[scale=0.78, transform shape,
+    ver/.style={draw, rectangle, rounded corners=2pt, minimum width=3.0cm, minimum height=1.35cm, align=center, font=\footnotesize, inner sep=2pt},
+    mainv/.style={ver, fill=blue!15, line width=0.8pt},
+    arr/.style={-{Stealth[length=2mm]}, thick},
+    lab/.style={font=\scriptsize, align=center, text width=2.4cm, inner sep=1pt},
+    vlab/.style={font=\scriptsize, align=left, text width=2.0cm, inner sep=1pt, anchor=west}]
+    \node[ver] (v1) at (0,0) {\textbf{ver1}\\259/287（90.24\%）\\基画像457枚};
+    \node[ver] (v2) at (5.6,0) {\textbf{ver2}\\255/287（88.85\%）\\基画像451枚};
+    \node[ver] (v3) at (11.2,0) {\textbf{ver3}\\281/287（97.91\%）\\基画像1,265枚};
+    \node[ver] (a) at (0,-2.9) {\textbf{ver4条件A}\\272/287（94.77\%）\\基画像1,265枚};
+    \node[ver] (b) at (5.6,-2.9) {\textbf{ver4条件B}\\276/287（96.17\%）\\基画像1,265枚};
+    \node[ver] (c) at (11.2,-2.9) {\textbf{ver4条件C}\\283/287（98.61\%）\\基画像1,265枚};
+    \node[ver] (v7) at (0,-5.8) {\textbf{ver7}\\284/287（98.95\%）\\基画像1,347枚};
+    \node[ver] (v6) at (5.6,-5.8) {\textbf{ver6}\\286/287（99.65\%）\\基画像1,265枚};
+    \node[mainv] (d) at (11.2,-5.8) {\textbf{ver4条件D}\\280/287（97.56\%）\\基画像1,265枚};
+    \node[ver] (v8) at (0,-8.7) {\textbf{ver8}$^{\ast}$\\286/287（99.65\%）\\基画像1,347枚};
+    \node[ver] (v9) at (5.6,-8.7) {\textbf{ver9}$^{\ast}$\\286/287（99.65\%）\\基画像1,347枚};
+    \node[ver] (v5) at (11.2,-8.7) {\textbf{ver5-2・5-3}\\281/287（97.91\%）\\基画像1,347枚};
+    \draw[arr] (v1) -- node[lab, above] {表裏を分離し，面別の部分画像を追加} (v2);
+    \draw[arr] (v2) -- node[lab, above] {異なる錠剤セル，縦2・4分割を追加} (v3);
+    \draw[arr] (v3.south) -- (11.2,-1.7) -- (0,-1.7) -- (a.north);
+    \node[lab, text width=5.5cm] at (5.6,-1.7) [above] {ver3を基準に4ビットQLoRAを再構成};
+    \draw[arr] (a) -- node[lab, above] {BF16 LoRAへ変更} (b);
+    \draw[arr] (b) -- node[lab, above] {ランク16・係数32，全射影層を対象に拡大} (c);
+    \draw[arr] (c.south) -- (d.north) node[vlab, midway, xshift=2mm] {拡張を重複のない17種へ変更};
+    \draw[arr] ([xshift=-1.0cm]c.south) -- ([xshift=-1.0cm]c.south |- 0,-4.35) -- (5.6,-4.35) -- (v6.north);
+    \node[lab, text width=3.4cm] at (7.9,-4.35) [below] {ランク32・係数64へ増加（追加の試行）};
+    \draw[arr] (v6) -- node[lab, above] {基画像を1,347枚にし，41候補から選ぶ推論へ変更} (v7);
+    \draw[arr] (v7) -- (v8) node[vlab, midway, xshift=2mm] {総提示数をver6と同数に固定};
+    \draw[arr] (v8) -- node[lab, above] {明度1.0の拡張を解像度劣化に置換} (v9);
+    \draw[arr] (d) -- (v5) node[vlab, midway, xshift=2mm] {表面中央の縦2・4分割を追加};
+  \end{tikzpicture}
+  \caption{収集画像学習ver1からver9の関係（箱は上から版名，単剤正解数，基画像数を，矢印は基にした版と変更点を表す．評価は同じ内部開発評価画像287枚，各1回学習である．色付きの箱は従来の主結果ver4条件Dであり，＊は各アダプタ自身を単剤評価した診断値である）}
+  \label{fig:ver_lineage}
+\end{figure}
+
+ver1からver4条件Cまでは，基画像の構成と学習設定を1段階ずつ変更し，ver4条件Cからは，画像拡張を変えたver4条件Dと，LoRAの容量を増やしたver6の2つへ分かれた．
+ver5は，ver4条件Dの再実行（ver5-1）と，表面中央の縦分割画像を加えた条件（ver5-2，ver5-3）であり，ver7からver9は，ver6を基に基画像を1,347枚へ増やした．
+
+ver1は90.24\%，ver2は1錠区画を固定の1枚にして88.85\%へ低下した（原因は確かめていない）．
+ver3は，異なる錠剤セル，縦2分割画像および縦4分割画像を加えて97.91\%へ上昇したが，基画像の構成，画像枚数，使用GPUおよび実効バッチが同時に変わったため，部分画像の追加だけの効果とは分けられなかった．
+ver4条件Aはver3と同じ設定を意図したが94.77\%にとどまり，ver3の結果は再現されなかった．
+条件Cは98.61\%と最も高く，条件Dは97.56\%であった．
+各比較では複数の要因を同時に変更したため，BF16化や学習対象層の拡大だけの効果とは解釈できなかった．
+ver4条件Dは，実験の開始前に主結果として定めた設定であり，本報告書では従来の主結果として扱った．
+
+ver4条件Dの保存済み予測を面とシート種別で数え直すと，裏面75枚と完品29枚では誤分類が生じず，誤分類7件はすべて表面の断片に生じた．
+正解側ではムコダイン錠500mgが2件，ほか5薬剤が各1件であり，予測先ではデエビゴ錠5mgが3件，ほか4薬剤が各1件で，41薬剤外の文字列はなかった．
+誤分類数が少なく，包装の向き，錠数または印字が原因であるとは断定できなかった．
+
+ver5では，表面中央の縦分割画像を追加しても281/287であり，追加前の280/287に対する正確McNemar検定は$p=1.00$となった．
+ver6は，ver4条件Cからランクを16から32へ，係数を32から64へ増やしたが，正解はver4条件Cのみが1枚，ver6のみが4枚で，正確McNemar検定は$p=0.375$で有意差はなかった．
+ver7，ver8およびver9も286/287以下でver6を上回らなかった．
+ver6，ver8およびver9は，結果を確認した後に選んだ探索的な最高値であり，いずれもシード42の1回の学習であるため，286/287という同数の観測から条件間の優劣と再現性は判断できなかった．
+ver1からver9で正解率が上がった理由には，部分画像の追加と学習枚数の差が関係した可能性があるが，これらは同時に変わっており，それぞれの効果は分けて確かめなかった．
+
+\subsection{追加学習していないQwen3.5-4Bとの比較}\label{sec:qwen_baseline}
+
+LoRAを適用していないQwen3.5-4Bを，ver4条件Dと同じ287枚，入力形式，プロンプト，生成条件で評価した．
+結果を表\ref{tab:qwen_baseline}に示す．
+LoRAなしは3/287（1.05\%），ver4条件Dは280/287（97.56\%）に達した．
+同じ画像で比べると，LoRAなしだけが正解した画像は0枚，ver4条件Dだけが正解した画像は277枚であり，正確McNemar検定（両側）の$p$値は$8.24\times10^{-84}$で，この差は有意であった．
+
+\begin{table}[htbp]
+  \centering
+  \caption{追加学習していないQwen3.5-4Bとver4条件Dの比較（内部開発評価画像287枚，候補一覧なし，包含採点，各1回）}
+  \label{tab:qwen_baseline}
+  \small
+  \begin{tabular}{|p{5.2cm}|r|r|r|}
+    \hline
+    モデル & 正解数 & 正解率 & 完全一致 \\ \hline
+    追加学習していないQwen3.5-4B & 3/287 & 1.05\% & 0/287 \\ \hline
+    ver4条件D（LoRAあり） & 280/287 & 97.56\% & 280/287 \\ \hline
+  \end{tabular}
+\end{table}
+
+LoRAなしで正解となった3枚も，出力文の中に正解薬剤名が含まれていたものであり，薬剤名だけを答えた出力は0枚であった．
+今回の条件では，LoRAで追加学習したモデルの正解率が高かった．
+LoRAによる追加学習で，PTP包装に印字された薬剤名や刻印などの文字と，包装の色や錠剤の並び方などの見た目を，薬剤名と結びつけられるようになったためと考えた．
+また，薬剤名だけを答える答え方も学んだため，LoRAなしの正解率が低かったのには答え方の違いも影響したと考えた．
+ただし，この点を確かめる実験は行っていない．
+比較対象はver4条件Dの1回学習であり，LoRAなしは出力形式も異なったため，正解数だけでは誤りの原因を判断できず，新しく撮影した画像で97.56\%を再現した証拠でもない．
+
+\subsection{主結果の選定と追加検証}\label{sec:main_result}
+
+本報告書の単剤の主結果は，ランク16，係数128，\texttt{v3\_17}の設定で，RTIを含む部分画像全量を基盤モデルから独立に3エポック学習した条件（主条件M）である．
+主条件Mは，RTIの有無と1から10エポックを組み合わせた20条件のうち，3回の平均正解率が最も高く（99.54\%），3回のうち最も低い回でも287枚中285枚で，この最低値も20条件の中で最も高かった（第\ref{sec:rti_epoch}節）．
+これより前には，LoRAのランクと係数を変えた8条件から選んだRTIなしのr16\_a128を当初の主結果とし，さらに前の主結果がver4条件Dである．
+
+\subsubsection{主条件Mの結果と完品・断片の内訳}\label{sec:main_m_breakdown}
+
+主条件Mの正解数は，シード42，43，44で287枚中287枚，285枚，285枚であり，3回の平均は99.54\%$\pm$0.40ポイントであった（$\pm$は標本標準偏差）．
+表\ref{tab:main_m_breakdown}に，主条件Mと当初の主結果の完品（29枚）と断片（258枚）の内訳を示す．
+
+\begin{table}[htbp]
+  \centering
+  \caption{主条件Mと当初の主結果の完品・断片別の正解数（内部開発評価画像287枚，シード42，43，44の順）}
+  \label{tab:main_m_breakdown}
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{|l|r|r|r|}
+    \hline
+    条件 & 全体（287枚） & 完品（29枚） & 断片（258枚） \\ \hline
+    主条件M & 287，285，285 & 29，29，29 & 258，256，256 \\ \hline
+    当初の主結果r16\_a128 & 286，287，284 & 29，29，29 & 257，258，255 \\ \hline
+  \end{tabular}
+\end{table}
+
+完品29枚は，どちらの条件も3回とも全て正解し，誤分類はすべて断片であった．
+断片の1錠から9錠まで残る状態を含めて，表裏各1枚の収集画像だけで識別できた．
+
+\subsubsection{LoRA容量の系統比較と当初の主結果の選定}\label{sec:r16a128_sweep}
+
+ver6は，ランク32・係数64・シード42の1回の観測であったため，画像拡張を\texttt{v3\_17}，RTIなしに固定し，ランク8から64，係数8から128の8条件を，各シード42，43，44の3回ずつ学習して比較した．
+基画像は1,224枚，総提示数は107,525枚，学習率は0.0002，実効バッチは128，計算精度はBF16であり，6条件は新たに学習し，残る2条件（r16\_a32，r32\_a64）は設定が一致する既存の他パッケージの結果を用いた．
+3回の学習の平均正解率（内部開発評価画像287枚，$\pm$は標本標準偏差）は，r08\_a16とr16\_a08とr16\_a64が98.26\%（$\pm$0.35ポイント），r16\_a16が98.72\%（$\pm$0.73ポイント），r64\_a128が98.61\%（$\pm$0.92ポイント），r32\_a64が98.84\%（$\pm$0.88ポイント），r16\_a32が98.95\%（$\pm$0.70ポイント），r16\_a128が99.54\%（$\pm$0.53ポイント）であった（rはランク，aは係数）．
+平均が最も高かったのはr16\_a128であった．
+ランクや係数を段階的に変えた比較と当初の主結果との比較を合わせた14組について，正確McNemar検定を学習の各回で行ったが，3回すべてで$p<0.05$となった組はなく，シード43だけ，r16\_a128がr08\_a16，r16\_a16，r16\_a08より有意に多く正解した（いずれも$p=3.13\times10^{-2}$）．
+したがって，ver6で見られた数値上の正解率の上昇は，3回そろって有意なLoRA容量の効果としては確認できなかった．
+平均が最も高かったためr16\_a128を当初の主結果としたが，この値は8条件すべての結果を確認した後に選んだものであり，ランク16・係数128が最良の設定とは言えなかった．
+
+当初の主結果r16\_a128と従来の主結果ver4条件Dは，同じ41薬剤の収集画像を学習元としたが，学習の設定が異なった．
+同じ287枚について，保存済みの予測から正誤を数え直し，r16\_a128の各シードをver4条件D（1回学習）と正確McNemar検定で比較した．
+r16\_a128の正解数はシード42，43，44で286，287，284枚であり，3回ともver4条件Dの280枚より多かったが，有意となったのはシード43だけ（$p=1.56\times10^{-2}$）で，シード42は$p=7.03\times10^{-2}$，シード44は$p=0.289$であった．
+r16\_a128がver4条件Dより高いとは一貫して言えなかった．
+両者はRTIの有無，画像拡張セットおよびLoRAの係数が同時に異なり，ver4条件D側は1回学習であるため，差を特定の要因では説明できず，学習のばらつきも検定に含めなかった．
+
+\subsubsection{当初の主結果とGeminiの比較}\label{sec:r16_gemini}
+
+当初の主結果r16\_a128と，追加学習していないGeminiの3条件（Gemini 3.8 Flash短文，Gemini 3.8 Flash候補一覧，Gemini 3.5 Flash短文）を，同じ287枚で比べた．
+Geminiは学習のシードを持たない単発の評価であり，r16\_a128の3回の学習それぞれと，同じ1つの結果を比較した．
+新規の学習と推論は行わず，保存済みの予測から正誤を数え直した結果を，表\ref{tab:r16_gemini}に示す．
+
+\begin{table}[htbp]
+  \centering
+  \caption{当初の主結果r16\_a128とGeminiの正確McNemar検定（内部開発評価画像287枚，シードごと）}
+  \label{tab:r16_gemini}
+  \small
+  \renewcommand{\arraystretch}{1.2}
+  \setlength{\tabcolsep}{2.5pt}
+  \begin{tabular}{|p{3.6cm}|r|r|r|l|}
+    \hline
+    比較対象（正解数/287） & シード42 $p$ & シード43 $p$ & シード44 $p$ & \shortstack[l]{判定\\（$p<0.05$）} \\ \hline
+    \shortstack[l]{Gemini 3.8 Flash\\短文（238）} & $9.06\times10^{-14}$ & $3.55\times10^{-15}$ & $2.27\times10^{-12}$ & \textbf{3回とも有意} \\ \hline
+    \shortstack[l]{Gemini 3.5 Flash\\短文（156）} & $4.89\times10^{-38}$ & $7.35\times10^{-40}$ & $1.92\times10^{-37}$ & \textbf{3回とも有意} \\ \hline
+    \shortstack[l]{Gemini 3.8 Flash\\候補一覧（283）} & 0.375 & 0.125 & 1.000 & 有意差なし \\ \hline
+  \end{tabular}
+\end{table}
+
+候補を与えない2条件に対しては，r16\_a128が3回の学習すべてで有意に上回った（Gemini 3.8 Flash短文238/287，Gemini 3.5 Flash短文156/287）．
+41薬剤の候補一覧を与えたGemini 3.8 Flash（283/287）とは，3回とも有意差がなかったが，候補一覧付きは41薬剤の中から選ぶ設定で入力条件が異なり，この非有意は「候補があれば汎用モデルで十分」であることを意味しない．
+
+\subsection{部分画像の枚数・切り出し規則・RTIの寄与}\label{sec:partial_images}
+
+部分画像とRTIの寄与を調べるため，部分画像の枚数と切り出し規則を変えた学習を行った．
+学習の設定は当初の主結果と同じ（ランク16，係数128，\texttt{v3\_17}，学習率0.0002，実効バッチ128，BF16）で，各条件をシード42，43，44の3回学習し，内部開発評価画像287枚の単剤正解率で評価した．
+特に断らない限り，RTIは学習に含めなかった．
+
+\subsubsection{部分画像の枚数}\label{sec:k_dose}
+
+各面から作る部分画像の枚数の水準を$k$とする．
+$k=0$は部分画像を作らず，表と裏のフルシート計82枚だけを基画像とする条件であり，$k$を2，4，7，14と増やした条件を用意した（$k=14$は基画像が1,224枚で，当初の主結果と同じ構成である）．
+図\ref{fig:k_examples}に，$k$ごとの学習用基画像の例を示す．
+$k$を増やすと，前の$k$の画像は残り，橙色の枠の画像が新しく加わる．
+この設計では，$k$を増やすと総提示数も増える（7,203枚から107,525枚）．
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures_261031/k_examples_hospital.png}
+  \caption[部分画像の枚数ごとの学習用基画像の例]{部分画像の枚数$k$ごとの学習用基画像の例（拡張前）．各$k$の上段が表面，下段が裏面であり，橙色の枠は前の$k$から新しく加わった画像である．画像の選び方は乱数でなく固定で，シード42，43，44で同一である．ラベルの数字は区画の番号を表し，正解率は内部開発評価画像287枚の3回の学習の平均である（RTIなし）．図の画像は，大学病院薬剤部で撮影したキャブピリン配合錠の写真に学習画像の生成と同じ処理を適用した説明用の例である．学習に使った画像（Webから集めた画像）ではなく，この写真は学習に使っていない．正解率の数値は実際の学習の結果であり，この写真から求めたものではない．}
+  \label{fig:k_examples}
+\end{figure}
+
+表\ref{tab:k_dose}に結果を，図\ref{fig:k_dose}に正解率と$k=0$との比較の$p$値を示す．
+
+\begin{table}[htbp]
+  \centering
+  \caption{部分画像の枚数$k$による単剤正解率（RTIなし，内部開発評価画像287枚，3回の学習）}
+  \label{tab:k_dose}
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{|c|r|r|r|r|l|}
+    \hline
+    $k$ & 基画像 & 総提示数 & 正解数（42，43，44） & 平均$\pm$標本標準偏差 & $k=0$との比較の$p$（42，43，44） \\ \hline
+    0 & 82 & 7,203 & 235，234，228 & 80.95\%$\pm$1.32pt & --- \\ \hline
+    2 & 246 & 21,610 & 261，257，257 & 90.01\%$\pm$0.80pt & $2.43\times10^{-5}$，$1.52\times10^{-5}$，$1.08\times10^{-6}$ \\ \hline
+    4 & 410 & 36,017 & 271，276，274 & 95.35\%$\pm$0.88pt & $1.49\times10^{-9}$，$4.55\times10^{-13}$，$3.48\times10^{-13}$ \\ \hline
+    7 & 656 & 57,628 & 279，277，274 & 96.40\%$\pm$0.88pt & $8.36\times10^{-12}$，$1.60\times10^{-11}$，$2.27\times10^{-12}$ \\ \hline
+    14 & 1,224 & 107,525 & 286，287，281 & 99.19\%$\pm$1.12pt & $8.88\times10^{-16}$，$2.22\times10^{-16}$，$1.19\times10^{-13}$ \\ \hline
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[
+      width=6.2cm, height=4.6cm, xbar, bar width=4.2mm,
+      xmin=0, xmax=100, xtick={0,50,100},
+      symbolic y coords={K14,K7,K4,K2,K0}, ytick={K0,K2,K4,K7,K14},
+      yticklabels={$k=0$,$k=2$,$k=4$,$k=7$,$k=14$},
+      enlarge y limits=.14, clip=false,
+      tick label style={font=\footnotesize}, label style={font=\footnotesize},
+      axis x line*=bottom, axis y line*=left, xmajorgrids, grid style={gray!20},
+      error bars/x dir=both, error bars/x explicit,
+      error bars/error bar style={black,line width=.8pt},
+      error bars/error mark options={mark size=2.5pt,line width=.8pt}]
+      \addplot[fill=black!25,draw=black,bar shift=0pt] coordinates {(80.9524,K0) +- (1.3191,0) (90.0116,K2) +- (0.8047,0) (95.3542,K4) +- (0.8769,0) (96.3995,K7) +- (0.8769,0) (99.1870,K14) +- (1.1201,0)};
+      \node[anchor=west,font=\footnotesize] at (axis cs:101.5,K0) {80.95（基準）};
+      \node[anchor=west,font=\footnotesize] at (axis cs:101.5,K2) {90.01　$p<10^{-4}$（3回とも）};
+      \node[anchor=west,font=\footnotesize] at (axis cs:101.5,K4) {95.35　$p<10^{-8}$（3回とも）};
+      \node[anchor=west,font=\footnotesize] at (axis cs:101.5,K7) {96.40　$p<10^{-10}$（3回とも）};
+      \node[anchor=west,font=\footnotesize] at (axis cs:101.5,K14) {99.19　$p<10^{-12}$（3回とも）};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{部分画像の枚数$k$による単剤正解率（\%，内部開発評価画像287枚）と，$k=0$との比較のMcNemar検定の$p$値．横線は3回の学習の標本標準偏差を表す．}
+  \label{fig:k_dose}
+\end{figure}
+
+$k=0$と，$k=2$，4，7，14のそれぞれとの比較は，いずれも3回とも有意であり，部分画像を作ると，実写の断片を識別できる枚数が大きく増えた．
+ただし，$k$を増やすと総提示数も増える設計であり，部分画像の内容が効いた分と，学習する画像の枚数が増えた分は分けられなかった．
+
+$k=14$の条件は，当初の主結果と同じ学習画像を使った学習のやり直しである．
+シード42と43の予測は当初の主結果と一致したが，シード44は正解数が284から281に変わった．
+マイクロバッチの大きさが異なる（8$\times$16と16$\times$8）．
+そのため数値計算の経路が違ったと考えられるが，この差が正解数の差の原因かどうかは確かめていない．
+
+\subsubsection{部分画像の切り出し規則}\label{sec:crop_rule}
+
+部分画像の切り出し規則を，固定格子（grid）と無作為クロップで比べた．
+gridはPTP包装の錠剤配列に沿った固定の格子であり，これまでの実験で用いた規則である．
+無作為クロップは，乱数を変えた3通り（cropA，cropB，cropC）と，面積の範囲を変えた1通り（wide）を用意し，$k=2$相当と$k=14$相当の2水準で比べた．
+$k=2$相当は，全条件が基画像246枚・総提示数21,610枚で一致する．
+$k=14$相当は，gridが1,224枚・107,525枚，無作為クロップが1,230枚・108,052枚であり，わずかに異なる．
+表\ref{tab:crop_rule}に，各条件の正解率と，gridとの比較の$p$値を示す．
+
+\begin{table}[htbp]
+  \centering
+  \caption{部分画像の切り出し規則による単剤正解率（RTIなし，内部開発評価画像287枚，3回の学習，$p$はgridとの比較でシード42，43，44の順）}
+  \label{tab:crop_rule}
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{|l|r|l|r|l|}
+    \hline
+    切り出し & $k=2$相当 & $p$（$k=2$相当） & $k=14$相当 & $p$（$k=14$相当） \\ \hline
+    grid & 90.01\%$\pm$0.80pt & --- & 99.19\%$\pm$1.12pt & --- \\ \hline
+    cropA & 95.35\%$\pm$1.12pt & 0.00434，0.0106，0.000157 & 98.95\%$\pm$0.35pt & 0.625，0.125，0.219 \\ \hline
+    cropB & 94.89\%$\pm$1.06pt & 0.134，0.000121，0.00372 & 98.72\%$\pm$0.40pt & 0.219，0.250，0.375 \\ \hline
+    cropC & 93.03\%$\pm$1.60pt & 1.000，0.0347，0.00434 & 99.19\%$\pm$0.80pt & 1.000，0.0625，0.0625 \\ \hline
+    wide & 93.50\%$\pm$1.57pt & 0.648，0.00154，0.0347 & 99.19\%$\pm$0.20pt & 1.000，0.250，0.219 \\ \hline
+  \end{tabular}
+\end{table}
+
+$k=2$相当では，無作為クロップの4条件の平均が，gridより高かった．
+gridとcropAの比較は3回とも有意であり，cropB，cropC，wideとの比較は，シード43と44で有意，シード42で有意でなく，シードにより結果が割れた．
+$k=14$相当では，全条件の平均が98.72から99.19\%に集まり，gridとの比較は4条件とも，どのシードでも有意でなかった．
+したがって，無作為クロップが優れるという関係は，部分画像が少ない水準で見られ，十分に多い水準では確認できなかった．
+固定格子が常に最良とも，無作為クロップが常に最良とも言えなかった．
+
+\subsubsection{RTIの追加}\label{sec:rti_k14}
+
+$k=14$の条件にRTIを加えた場合の正解率を，表\ref{tab:rti_k14}で比べる．
+
+\begin{table}[htbp]
+  \centering
+  \caption{$k=14$へのRTIの追加による単剤正解率（内部開発評価画像287枚，3回の学習，$p$はRTIなしとの比較でシード42，43，44の順）}
+  \label{tab:rti_k14}
+  \small
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{|l|r|r|r|r|r|}
+    \hline
+    条件 & 基画像 & 総提示数 & 正解数（42，43，44） & 平均$\pm$標本標準偏差 & $p$ \\ \hline
+    RTIなし & 1,224 & 107,525 & 286，287，281 & 99.19\%$\pm$1.12pt & --- \\ \hline
+    RTIあり & 1,265 & 111,127 & 286，286，285 & 99.54\%$\pm$0.20pt & 1.000，1.000，0.219 \\ \hline
+  \end{tabular}
+\end{table}
+
+RTIありは，RTIなしより総提示数が多く，総提示数は完全にはそろっていない．
+平均の差は$+0.35$ポイントであり，3回とも有意差がなかった．
+部分画像の枚数を増やした効果に比べて，RTIを加えた効果は小さかった．
+
+\subsection{RTIの有無とエポック数，主条件Mの選定}\label{sec:rti_epoch}
+
+前項のRTIの比較は$k=14$の1水準にとどまるため，RTIの有無と学習のエポック数を組み合わせて比べ，主条件Mを選んだ．
+ランク16，係数128，\texttt{v3\_17}，部分画像全量は共通であり，RTIありは基画像1,265枚，RTIなしは1,224枚である．
+エポック数は1から10の10水準とし，各水準を，基盤モデルに新しいLoRAを付けて最初から学習した．
+RTIの有無，10水準，3回の学習の組合せで，合計60回の学習を行った．
+RTIありは，同じエポックでも提示数が3.35\%多く（1エポックで21,505枚対20,808枚），提示数をそろえたRTI単独の比較ではない．
+結果を表\ref{tab:main_m_epochs}に，平均正解率の推移を図\ref{fig:rti_epoch}に示す．
+
+\begin{table}[htbp]
+  \centering
+  \caption{RTIの有無と独立1から10エポックの単剤正解率（内部開発評価画像287枚，3回の学習）}
+  \label{tab:main_m_epochs}
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{|c|r|r|r|r|r|}
+    \hline
+    エポック & \shortstack{RTIなし\\正解数42，43，44} & \shortstack{RTIなし\\平均$\pm$標本標準偏差} & \shortstack{RTIあり\\正解数42，43，44} & \shortstack{RTIあり\\平均$\pm$標本標準偏差} & あり$-$なし \\ \hline
+    1 & 276，281，277 & 96.86\%$\pm$0.92pt & 282，279，281 & 97.79\%$\pm$0.53pt & $+0.93$pt \\ \hline
+    2 & 283，281，281 & 98.14\%$\pm$0.40pt & 282，280，285 & 98.37\%$\pm$0.88pt & $+0.23$pt \\ \hline
+    \textbf{3} & 286，287，281 & 99.19\%$\pm$1.12pt & \textbf{287，285，285} & \textbf{99.54\%$\pm$0.40pt} & $+0.35$pt \\ \hline
+    4 & 286，287，281 & 99.19\%$\pm$1.12pt & 286，280，285 & 98.84\%$\pm$1.12pt & $-0.35$pt \\ \hline
+    5 & 286，287，281 & 99.19\%$\pm$1.12pt & 286，279，285 & 98.72\%$\pm$1.32pt & $-0.46$pt \\ \hline
+    6 & 286，287，281 & 99.19\%$\pm$1.12pt & 286，279，284 & 98.61\%$\pm$1.26pt & $-0.58$pt \\ \hline
+    7 & 286，287，281 & 99.19\%$\pm$1.12pt & 286，277，284 & 98.37\%$\pm$1.65pt & $-0.81$pt \\ \hline
+    8 & 286，287，281 & 99.19\%$\pm$1.12pt & 286，286，284 & 99.42\%$\pm$0.40pt & $+0.23$pt \\ \hline
+    9 & 286，287，281 & 99.19\%$\pm$1.12pt & 286，286，284 & 99.42\%$\pm$0.40pt & $+0.23$pt \\ \hline
+    10 & 286，287，282 & 99.30\%$\pm$0.92pt & 286，286，284 & 99.42\%$\pm$0.40pt & $+0.12$pt \\ \hline
+  \end{tabular}
+
+  \vspace{1mm}
+  {\small 太字はRTIあり・独立3エポック（主条件M）である．差はRTIありからなしを引いたポイントである．}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\linewidth]{figures_261031/rti_epoch_p.png}
+  \caption[RTIの有無とエポック数による単剤正解率]{RTIの有無と独立エポック数による単剤正解率（\%，内部開発評価画像287枚，3回の学習の平均，縦の棒は標本標準偏差）と，同じエポックでのRTIの有無のMcNemar検定の$p$値（図の下，シード42，43，44の順）．太字は$p<0.05$である．}
+  \label{fig:rti_epoch}
+\end{figure}
+
+20条件のうち，3回の平均正解率が最も高かったのは，RTIありの3エポック（287/287，285/287，285/287）であり，これを主条件Mとした．
+RTIなしは3エポックで99.19\%に達した後ほぼ変わらず，RTIありは3エポックの99.54\%の後，4から7エポックで98.84から98.37\%へ下がり，8から10エポックでは99.42\%へ戻った．
+同じエポックでのRTIの有無の差は，$-0.81$から$+0.93$ポイントで符号が一定せず，学習を延ばすほど単調に精度が上がる結果でもなかった．
+
+選んだ後に，同じ287枚で正確McNemar検定を乱数シードごとに行った．
+表\ref{tab:epoch_test}に，同じエポックでのRTIの有無の比較の$p$値を示す．
+
+\begin{table}[htbp]
+  \centering
+  \caption{同じエポックでのRTIの有無の正確McNemar検定の$p$値（シード42，43，44の順）}
+  \label{tab:epoch_test}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{|c|l|}
+    \hline
+    エポック & 同じエポックでのRTIありとなしの$p$ \\ \hline
+    1 & 0.180，0.727，0.289 \\ \hline
+    2 & 1.000，1.000，0.219 \\ \hline
+    3 & 1.000，0.500，0.219 \\ \hline
+    4 & 1.000，\textbf{0.0156}，0.219 \\ \hline
+    5 & 1.000，\textbf{0.00781}，0.219 \\ \hline
+    6 & 1.000，\textbf{0.00781}，0.453 \\ \hline
+    7 & 1.000，\textbf{0.00195}，0.453 \\ \hline
+    8 & 1.000，1.000，0.453 \\ \hline
+    9 & 1.000，1.000，0.453 \\ \hline
+    10 & 1.000，1.000，0.688 \\ \hline
+  \end{tabular}
+
+  \vspace{1mm}
+  {\small 太字は$p<0.05$である．}
+\end{table}
+
+同じエポックでのRTIの有無の10比較は，3回とも有意となったものがなかった．
+エポック4，5，6，7では，シード43だけが$p<0.05$となり，いずれもRTIなしの方が多く正解した．
+主条件Mを選んだエポック3では，RTIありとなしの$p$値は1.000，0.500，0.219であり，主条件Mと当初の主結果r16\_a128の比較も$p=1.000$，0.500，1.000で，3回とも有意差がなかった．
+したがって，「RTIあり・独立3エポックが最良の構成である」とは主張しない．
+
+主条件Mは，前項までの8条件から選んだ当初の主結果を，さらに20条件から選び直した条件である．
+当初の主結果との比較に3回そろった有意差はなかったが，結果を見てから選んだことに変わりはない．
+同じ内部開発評価画像287枚を条件検討に繰り返し使ったため，主条件Mの値は，結果を見て選んだ分だけ高めに出ている可能性がある（第\ref{sec:limitations}節）．
+主条件Mの単剤の平均正解率は，当初の主結果と同じ99.54\%であった．
+
+\subsection{信頼ゲートの評価}\label{sec:trust_gate_results}
+
+ver4条件D（ランク16・係数32）とver6（ランク32・係数64）に，信頼ゲートを適用した．
+いずれもシード42の1回学習であり，しきい値は各モデルの校正集合で個別に決めた．
+最終評価集合（既知148枚・未知58枚）では，ver4条件Dは既知148枚中124枚に回答して123枚が正解し，未知58枚中54枚を保留して4枚へ危険通過した．
+ver6は既知148枚中130枚に回答して130枚が正解し，未知58枚中56枚を保留して2枚へ危険通過した．
+
+ver6は，ver4条件Dより既知回答数，回答中正解率および未知保留数のいずれも高かったが，未知58枚中2枚（3.45\%）へ危険通過し，どちらのモデルでも危険通過を0件にはできなかった．
+また，ver4条件Cで校正したしきい値をそのままver4条件D・ver6へ転送すると，危険通過はそれぞれ10件，9件となり，モデルごとに校正し直すと，4件と2件に減った．
+このことは，しきい値をモデル間でそのまま流用できないことを示唆した．
+どちらも1回学習であり，学習と校正のばらつきは検定しなかった．
+主条件Mと当初の主結果r16\_a128への適用は，本報告書では扱わなかった．
+
+\subsection{学習薬剤数の段階増加（41から100薬剤）}\label{sec:class_expansion}
+
+学習に用いる薬剤の種類数を41薬剤から100薬剤まで段階的に増やし，全段階で同一の内部開発評価画像287枚を評価した．
+LoRA容量と画像拡張の異なる2系列を実施した．
+ランク16・係数32系列は，ランク16・係数32・\texttt{acquisition\_17}を用い，ランク32・係数64系列は，ランク32・係数64・\texttt{v3\_17}を用いた．
+いずれも41，50，60，70，80，90，100薬剤の7水準で，基画像数と総提示数を学習薬剤数に合わせて増やし，シード42，43，44の3回で学習・評価した．
+結果を表\ref{tab:class_expansion}に示す．
+
+\begin{table}[htbp]
+  \centering
+  \caption{学習薬剤数を41から100へ増やしたときの内部開発評価画像287枚の3回の学習の平均正解率（$\pm$は標本標準偏差）}
+  \label{tab:class_expansion}
+  \footnotesize
+  \begin{tabular}{|c|r|r|}
+    \hline
+    学習薬剤数 & ランク16・係数32系列（acquisition\_17） & ランク32・係数64系列（v3\_17） \\ \hline
+    41 & 97.33\% $\pm$ 1.22pt & \textbf{98.84\% $\pm$ 0.88pt} \\ \hline
+    50 & 97.79\% $\pm$ 0.20pt & 98.61\% $\pm$ 0.70pt \\ \hline
+    60 & 97.68\% $\pm$ 0.40pt & 96.40\% $\pm$ 2.64pt \\ \hline
+    70 & 95.59\% $\pm$ 1.61pt & 97.91\% $\pm$ 0.70pt \\ \hline
+    80 & 91.52\% $\pm$ 9.57pt & 98.37\% $\pm$ 0.73pt \\ \hline
+    90 & \textbf{98.03\% $\pm$ 0.40pt} & 96.98\% $\pm$ 1.22pt \\ \hline
+    100 & 96.40\% $\pm$ 2.64pt & 94.89\% $\pm$ 0.80pt \\ \hline
+  \end{tabular}
+\end{table}
+
+追加した薬剤（42番目以降）の評価画像は存在しなかった．
+したがって，本実験が測ったのは100薬剤を識別できるかではなく，学習薬剤数を増やしたときに，もともと学習していた41薬剤の正解率がどう変化するかであった．
+この結果から「100種類に対応できた」とは判断できなかった．
+
+
+いずれの系列も，正解率は学習薬剤数に対して単調に変化しなかった．
+ランク16・係数32系列は，41薬剤の97.33\%から100薬剤の96.40\%へ0.93ポイント低下し，80薬剤では標本標準偏差が9.57ポイントの大きな崩れ（シード44が80.49\%）があった．
+ランク32・係数64系列は，41薬剤の98.84\%から100薬剤の94.89\%へ3.95ポイント低下し，60薬剤ではシード44が93.38\%まで落ち込んだ．
+図\ref{fig:class_expansion_stages}に，表\ref{tab:class_expansion}の数値を図示する．
+横軸は学習薬剤数，縦軸は287枚の単剤正解率であり，点は各シード，線は3回の平均，誤差棒は標本標準偏差を表す．
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.9\linewidth]{figures_261006/class_expansion.pdf}
+  \caption[学習薬剤数41から100までの全段階と3回の学習の正解率]{学習薬剤数を41から100まで7水準で増やしたときの，ランク16・係数32系列（左）とランク32・係数64系列（右）の内部開発評価画像287枚単剤正解率（3回の学習）．}
+  \label{fig:class_expansion_stages}
+\end{figure}
+
+崩れが生じる薬剤数は系列によって異なり，「100薬剤で必ず崩れる」といった共通の法則は確認できなかった．
+2系列は，LoRA容量と画像拡張セットが同時に異なり，基画像数（1,224枚から2,994枚）と総提示数（107,525枚から262,990枚）も増加したため，正解率の変化を学習薬剤数だけの効果に分けて説明できなかった．
+
+当初の主結果と同じLoRA容量・拡張セット（ランク16・係数128，\texttt{v3\_17}）で，100薬剤を学習した条件も評価した（基画像2,994枚，総提示数262,990枚）．
+正解数は，シード42が282/287（98.26\%），43が273/287（95.12\%），44が278/287（96.86\%）であり，3回の学習の合計で833/861（96.75\%）であった．
+41薬剤の当初の主結果r16\_a128（3回の学習の平均99.54\%）より低かったが，基画像数と総提示数も異なるため，差を学習薬剤数だけの効果に分けて説明できなかった．
+正確McNemar検定では，この条件は41薬剤のr16\_a128よりシード43のみ有意に低く，ランク32・係数64系列の100薬剤条件（94.89\%）とはシード42のみ，ランク16・係数32系列の100薬剤条件（96.40\%）とはシード44のみ有意に高かった．
+いずれも3回そろった有意差ではなかった．
+設定によって結果がばらついたため，設定ごとに確かめる必要があると考えた．
+
+
+\subsection{学習薬剤数を1000薬剤まで増やした場合}\label{sec:k1000}
+
+学習薬剤数を100より増やすと，既知41薬剤の正解率がどうなるかを調べた．
+学習対象は，評価の41薬剤を含む1000薬剤（ラベル）とした．
+追加した959薬剤は，探索用に集めた画像であり，薬剤名と画像の対応を確認していない．
+そのため，本節は，学習する薬剤を増やしたときに，学習が安定するかを見る探索的な実験である．
+
+基盤モデルはQwen3.5-4Bで，LoRAはランク16，係数126，ドロップアウト率0.05とした．
+1薬剤の基画像は，RTI 1枚，フルシート2枚，縦2分割4枚，縦4分割8枚，1錠区画10枚の計25枚（1000薬剤で25,000枚）であり，RTIを学習に含め，画像拡張は\texttt{v3\_17}（1エポックの提示数は425,000枚）とした．
+実効バッチは128で，H100で学習した．
+評価の41薬剤の学習画像は，薬剤間で枚数をそろえるために再構成し，2薬剤は画像を再処理して置き換えたため，入力は主条件Mと同一ではなく，係数も主条件Mと異なる（126）．
+評価は内部開発評価画像287枚（41薬剤）の単剤正解率であり，評価した薬剤はすべて学習対象に含まれる．
+学習率は，最初は$2\times10^{-4}$の固定で3エポックを学習し，その後，学習率だけを$5\times10^{-5}$に下げて，シード42で5エポックまで学習した．
+表\ref{tab:k1000}に，各条件の正解数を示す．
+
+\begin{table}[htbp]
+  \centering
+  \caption{1000薬剤を学習したときの単剤正解率（内部開発評価画像287枚）}
+  \label{tab:k1000}
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{|l|c|r|r|}
+    \hline
+    学習率 & エポック数 & 正解数（42，43，44） & 平均$\pm$標本標準偏差 \\ \hline
+    $2\times10^{-4}$ & 3（最終） & 181，162，97 & 51.10\%$\pm$15.35pt \\ \hline
+    $2\times10^{-4}$ & 5 & 204，154，148 & 58.77\%$\pm$10.71pt \\ \hline
+    $2\times10^{-4}$ & 8 & 169，160，165 & 57.38\%$\pm$1.57pt \\ \hline
+    $2\times10^{-4}$ & 10 & 167，172，150 & 56.79\%$\pm$4.02pt \\ \hline
+    $2\times10^{-4}$ & loss急増前の保存モデル（参考） & 229，234，236 & 81.18\%$\pm$1.26pt \\ \hline
+    $5\times10^{-5}$ & 1 & 263（シード42のみ） & 91.64\% \\ \hline
+    $5\times10^{-5}$ & 3 & 253（シード42のみ） & 88.15\% \\ \hline
+    $5\times10^{-5}$ & 5 & 253（シード42のみ） & 88.15\% \\ \hline
+  \end{tabular}
+
+  \vspace{1mm}
+  {\small loss急増前の保存モデルは，lossを見たあとに選んだ保存点であり，シードごとにエポックが異なる（2.33，1.73，2.03）．評価も別の計算機で行った参考値である．エポック5，8，10は，継続学習の途中で評価した値であり，エポック3（最終）の学習とは別の学習である．}
+\end{table}
+
+学習率$2\times10^{-4}$で3エポック学習した結果は，正解数がシード42，43，44で181，162，97であり，平均は51.10\%$\pm$15.35ポイントに下がった．
+図\ref{fig:k1000_loss}に，この3回の学習のlossの推移を示す．
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.78\linewidth]{figures_261031/k1000_loss.png}
+  \caption[1000薬剤・3エポック学習のlossの推移]{1000薬剤・3エポック学習のlossの推移（縦軸は対数）．上からシード42，43，44であり，薄い青は記録ごとのloss，赤線は0.025エポックごとの平均である．横軸は1エポック（425,000枚の提示）を1とした換算エポックで，点線は1エポックと2エポックの位置を表す．どのシードでも，lossは途中で急に上がった．}
+  \label{fig:k1000_loss}
+\end{figure}
+
+学習lossは，どのシードでも低い値から途中で急に上がった（図\ref{fig:k1000_loss}）．
+lossが5回の記録で連続して1を超えた最初の点は，シード42で2.38エポック，シード43で1.80エポック，シード44で2.11エポックであった．
+急増の前に保存したモデルは，別の計算機で評価すると229，234，236（平均81.18\%）であり，3回とも最終のモデルより多く正解した．
+ただし，この保存点はlossを見たあとに選んだものであり，参考値にとどまる．
+学習を5エポック，8エポック，10エポックまで延ばしても，平均は58.77\%，57.38\%，56.79\%であり，延ばしても改善しなかった．
+
+誤答の出力を調べると，最終のモデルの誤答421件のうち336件（79.8\%）は，評価の41薬剤以外の，追加で学習した薬剤の名前であった．
+評価の41薬剤の名前になった誤答は21件，学習した薬剤名のいずれとも完全には一致しない出力が64件であった．
+図\ref{fig:k1000_lr}に，シード42での学習率の比較を示す．
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[
+      width=6.2cm, height=4.4cm, xbar, bar width=4.2mm,
+      xmin=0, xmax=100, xtick={0,50,100},
+      symbolic y coords={B5,A5,B3,A3}, ytick={A3,B3,A5,B5},
+      yticklabels={{$2\times10^{-4}$，3エポック},{$5\times10^{-5}$，3エポック},{$2\times10^{-4}$，5エポック},{$5\times10^{-5}$，5エポック}},
+      enlarge y limits=.17, clip=false,
+      tick label style={font=\footnotesize}, label style={font=\footnotesize},
+      axis x line*=bottom, axis y line*=left, xmajorgrids, grid style={gray!20}]
+      \addplot[fill=black!12,draw=black,bar shift=0pt] coordinates {(63.0662,A3) (71.0801,A5)};
+      \addplot[fill=black!35,draw=black,bar shift=0pt] coordinates {(88.1533,B3) (88.1533,B5)};
+      \node[anchor=west,font=\footnotesize] at (axis cs:101.5,A3) {63.07（181/287）};
+      \node[anchor=west,font=\footnotesize] at (axis cs:101.5,B3) {88.15（253/287）　$p=2.8\times10^{-18}$};
+      \node[anchor=west,font=\footnotesize] at (axis cs:101.5,A5) {71.08（204/287）};
+      \node[anchor=west,font=\footnotesize] at (axis cs:101.5,B5) {88.15（253/287）　$p=5.9\times10^{-12}$};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{1000薬剤を学習したシード42の単剤正解率（\%，内部開発評価画像287枚）と，学習率を変えた同じエポック数の比較のMcNemar検定の$p$値（シード42のみ，学習率$5\times10^{-5}$の棒の右に，その上の棒との比較を示す）．}
+  \label{fig:k1000_lr}
+\end{figure}
+
+学習率を$5\times10^{-5}$に下げたシード42の学習では，lossは急増せず，正解数はエポック1から5で263，255，253，253，253であった（エポック1が最も多いが，評価画像を見てエポックを選ぶことになるため，最良とは扱わない）．
+エポック5は253/287（88.15\%）であり，同じシード42の学習率$2\times10^{-4}$（5エポック204/287，3エポック最終181/287）より多く正解した．
+エポック5同士の比較は$p=5.9\times10^{-12}$，エポック3同士の比較は$p=2.8\times10^{-18}$であり，どちらも有意であった（学習率$5\times10^{-5}$の方が多く正解）．
+誤答34件のうち，追加で学習した薬剤の名前は21件であり，評価の41薬剤の名前への取り違えは0件であった．
+一方，41薬剤だけを学習した主条件Mのシード42は287/287であり，1000薬剤の学習では届かなかった．
+学習率以外にも，保存の間隔など細かい設定が異なり，この比較は学習率だけの効果とは言い切れない．
+
+学習率$2\times10^{-4}$では，学習率が大きすぎて学習が不安定になったと考えた．
+41薬剤では薬剤の数が少なく，学習は安定していた．
+薬剤の数が増えたことで，不安定になったと考えた．
+また，1000薬剤の中の近い薬剤を見分けるには，4Bの大きさでは足りなかった可能性があると考えた．
+より大きいモデル（9B・27B）で見分けられるかは確かめていない．
+学習率を下げた1回の学習では，lossが急増せず，88.15\%が得られ，誤答の多くは，追加で学習した薬剤の名前であった．
+ただし，学習率を下げた学習は1回だけであり，学習率を下げると安定するかは，シードを増やして確かめる必要がある．
+また，追加した959薬剤のラベルは，画像との対応を確認しておらず，誤答の一部はラベルの誤りによる可能性がある．
+
+\subsection{隙間のない合成複数薬剤画像}\label{sec:zero_gap_top10_results}
+
+薬剤数2，3，5，8の隙間のない撮影元画像のタイルを各200枚，合計800枚用いた（固定800枚）．
+800枚から抽出された候補は4,336領域であり，期待薬剤ラベル数は3,600であった．
+固定800枚は，内部開発評価画像287枚のうち35薬剤の52枚を再利用して作った合成画像であり，287枚とは独立でない．
+探索的な最高値（ver1からver9），従来の主結果ver4条件D，当初の主結果r16\_a128の値を，表\ref{tab:zero_gap_top10_summary}に示す．
+
+\begin{table}[htbp]
+  \centering
+  \renewcommand{\arraystretch}{1.3}
+  \caption{隙間のない合成複数薬剤画像800枚に対するTop-10方式とTop-N方式}
+  \label{tab:zero_gap_top10_summary}
+  \small
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{|>{\raggedright\arraybackslash}p{4.6cm}|>{\raggedright\arraybackslash}p{4.6cm}|>{\raggedright\arraybackslash}p{4.6cm}|}
+    \hline
+    条件 & 薬剤数未知・Top-10方式 & 薬剤数既知・Top-N方式 \\ \hline
+    探索的な最高値（ver1〜ver9） & 790/800（98.75\%）（ver5-2，ver5-3，ver8） & 682/800（85.25\%）（ver8） \\ \hline
+    従来の主結果ver4条件D & 76.25\% & 66.50\% \\ \hline
+    当初の主結果r16\_a128（3回の学習） & 3回とも790/800（98.750\%） & 681，680，679/800（平均85.000\%$\pm$0.125pt） \\ \hline
+  \end{tabular}
+
+  \vspace{1mm}
+  {\scriptsize Top-10方式は余分な予測を許すため，790/800は画像完全一致率ではなく正解薬剤包含率である．当初の主結果の値は，シード42，43，44の学習済みLoRAをRTX 4070 Ti SUPERで推論した結果であり，H100で推論した値とは推論に使ったGPUが異なる．}
+\end{table}
+
+Top-10方式では，ver5-2，ver5-3およびver8が同率で790/800（98.75\%）となり，最も高かった．
+Top-N方式は，全条件でTop-10方式を下回り，最高はver8の682/800（85.25\%）にとどまった．
+候補の強度順位は，薬剤領域の完全性や識別しやすさを直接表さない．
+このため，正しい候補が$N$位より後ろに残ることが低下の一因と考えられる．
+当初の主結果r16\_a128のTop-N方式の画像正解率は，薬剤数が増えるほど低下し，2薬剤の96.500\%から8薬剤の64.333\%まで下がったが，Top-10方式では8薬剤でも95.000\%を維持した．
+主条件MのTop-N方式の3回の平均は81.63\%であり，当初の主結果の平均85.000\%より低かった（参考）．
+
+\subsection{モデルの小型化（Qwen3.5-0.8B）}\label{sec:small_model}
+
+4Bより小さいQwen3.5-0.8B（リビジョンの先頭8桁は2fc06364）で，識別を保てるかを調べた．
+0.8Bは，スマートフォンなど小さな計算機で動かすことを想定した小型のモデルである．
+評価は，内部開発評価画像287枚の単剤正解率と，固定800枚のTop-N方式の正解率である．
+特に断らない限り，シードは42，43，44の3回である．
+
+\subsubsection{構成と学習}
+
+構成は，画像部分，接続層，言語部分の3つで表す．
+画像部分は，画像を特徴ベクトルに変換する部分（画像エンコーダーとMerger）であり，言語部分は，薬剤名の文字列を生成する部分である．
+接続層は，画像部分の出力を言語部分の入力へつなぐLinear層である．
+図\ref{fig:small_arch}に，比べた構成のうち主なものを示す．
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    blk/.style={draw, rounded corners=2pt, minimum height=0.95cm, minimum width=3.4cm, align=center, font=\footnotesize, inner sep=2pt},
+    g/.style={blk, fill=black!10},
+    b/.style={blk, fill=blue!15},
+    o/.style={blk, fill=orange!25},
+    n/.style={blk, fill=white, line width=0.9pt},
+    arr/.style={-{Stealth[length=2mm]}, thick},
+    rl/.style={font=\footnotesize\bfseries, anchor=east, align=right, text width=2.5cm}
+  ]
+    \node[font=\footnotesize\bfseries] at (0,0.85) {画像部分};
+    \node[font=\footnotesize\bfseries] at (4.3,0.85) {接続層};
+    \node[font=\footnotesize\bfseries] at (8.6,0.85) {言語部分};
+
+    % A0
+    \node[rl] at (-1.9,-0.2) {A0\\（0.8B全体を\\LoRA学習）};
+    \node[g] (a1) at (0,-0.2) {0.8Bの画像部分};
+    \node[g] (a2) at (4.3,-0.2) {0.8Bの接続層};
+    \node[g] (a3) at (8.6,-0.2) {0.8Bの言語部分};
+    \draw[arr] (a1) -- (a2); \draw[arr] (a2) -- (a3);
+
+    % 蒸留
+    \node[rl] at (-1.9,-1.6) {⑤蒸留\\（0.8B全体を\\LoRA学習）};
+    \node[g] (d1) at (0,-1.6) {0.8Bの画像部分};
+    \node[g] (d2) at (4.3,-1.6) {0.8Bの接続層};
+    \node[g] (d3) at (8.6,-1.6) {0.8Bの言語部分};
+    \draw[arr] (d1) -- (d2); \draw[arr] (d2) -- (d3);
+    \node[b] (t) at (8.6,-3.1) {4Bの主条件M\\（教師）};
+    \draw[arr, dashed] (t) -- node[right, font=\footnotesize, xshift=1mm] {出力を真似る損失} (d3);
+
+    % B
+    \node[rl] at (-1.9,-4.6) {B\\（接続層と言語部分\\のLoRAを学習）};
+    \node[b] (b1) at (0,-4.6) {4Bの画像部分\\（固定）};
+    \node[n] (b2) at (4.3,-4.6) {新しい接続層\\（2560$\to$1024）};
+    \node[g] (b3) at (8.6,-4.6) {0.8Bの言語部分\\（A0のシード42から）};
+    \draw[arr] (b1) -- (b2); \draw[arr] (b2) -- (b3);
+
+    % C27B
+    \node[rl] at (-1.9,-6.0) {C27B\\（Bの画像部分を\\27B由来に換える）};
+    \node[o] (c1) at (0,-6.0) {27B由来の画像部分};
+    \node[n] (c2) at (4.3,-6.0) {新しい接続層\\（5120$\to$1024）};
+    \node[g] (c3) at (8.6,-6.0) {0.8Bの言語部分};
+    \draw[arr] (c1) -- (c2); \draw[arr] (c2) -- (c3);
+  \end{tikzpicture}
+  \caption{0.8Bの構成の模式図（灰色は0.8Bの部分，青は4B由来の部分，橙は27B由来の部分，白は新しく学習する接続層を表す．⑤蒸留は，4Bの主条件Mを教師とし，出力を真似る損失を加えて学習する）}
+  \label{fig:small_arch}
+\end{figure}
+
+次の構成を比べた．
+
+\begin{itemize}
+\setlength{\itemsep}{0pt}
+  \item {\bf A0}：0.8B全体を，当初の主結果と同じ設定（RTIなし，ランク16，係数128，\texttt{v3\_17}）でLoRA学習した．評価だけを行った．
+  \item {\bf ①から④}：①はA0のシード42を出発点に新しいLoRAで5エポック追加学習した．②は主条件Mと同じ設定（RTIあり，独立3エポック）で0.8Bから学習した．③は②のエポック数だけを1と5に変え，④は②の入力画像を640画素にした．
+  \item {\bf ⑤蒸留}：②と同じ設定で，4Bの主条件Mを教師とし，教師の出力を真似させる損失を加えた．
+  \item {\bf B}：4Bの画像部分を固定し，新しい接続層（2560から1024）で0.8Bの言語部分につないだ．接続層と言語部分のLoRAを学習した．言語部分はA0のシード42を出発点とし，学習画像はRTIなしの1,224枚で，5エポック学習した．3回の学習は，同じ出発点から始めた．
+  \item {\bf C27B}：Bの画像部分を，27Bモデル由来の画像部分に換えた（接続層は5120から1024，学習画像はBと同じ）．
+  \item {\bf 付け替え}：学習なしで，Bの画像部分と接続層に，⑤蒸留（端数除外）の言語部分をつないだ．
+  \item {\bf 接続層再学習}：付け替えたモデルで，接続層だけを学習し直した．
+\end{itemize}
+
+②と⑤は，総提示数が64,515枚であり，実効バッチ128で割り切れないため，最後に端数の3枚だけで更新が1回行われる．
+この更新を除いて②と⑤を学習し直した（端数除外）．他の構成は学習し直していない．
+学習と評価の計算機は条件により異なる．
+A0の学習，Bの学習と評価，C27Bの固定800枚の評価，付け替えの評価は，RTX 4070 Ti SUPERで行った．
+それ以外の学習と評価（A0の評価を含む）は，NVIDIA H100で行った．
+A0の単剤正解数は，RTX 4070 Ti SUPERでの元の評価（279，277，276）より各シード1枚少ない278，276，275であった．
+この差は，評価の計算機とバッチの大きさが異なるためと考えられるが，原因は確かめていない．
+
+\subsubsection{結果と考察}
+
+表\ref{tab:small_models}に，各構成の正解率を示す．
+図\ref{fig:small_models}に，単剤正解率と，検定を行った比較の$p$値を示す．
+
+\begin{table}[htbp]
+  \centering
+  \caption{0.8Bの構成別の正解率（3回の平均$\pm$標本標準偏差）}
+  \label{tab:small_models}
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{|>{\raggedright\arraybackslash}p{4.2cm}|r|r|r|}
+    \hline
+    構成 & 単剤287枚 & 正解数（42，43，44） & 固定800枚Top-N \\ \hline
+    4B主条件M（参考） & 99.54\%$\pm$0.40pt & 287，285，285 & 81.63\% \\ \hline
+    A0 & 96.28\%$\pm$0.53pt & 278，276，275 & 80.21\%$\pm$4.75pt \\ \hline
+    ①A0に5エポック追加 & 96.05\%$\pm$1.72pt & 279，270，278 & 80.00\%$\pm$4.81pt \\ \hline
+    ②（端数あり） & 95.24\%$\pm$0.73pt & 275，274，271 & 72.08\%$\pm$3.63pt \\ \hline
+    ②（端数除外） & 95.35\%$\pm$0.80pt & 275，275，271 & 75.38\%$\pm$5.32pt \\ \hline
+    ③1エポック & 94.08\%$\pm$2.18pt & 263，275，272 & 75.42\%$\pm$4.98pt \\ \hline
+    ③5エポック & 96.98\%$\pm$0.40pt & 277，279，279 & 78.17\%$\pm$3.50pt \\ \hline
+    ④640画素 & 95.35\%$\pm$1.57pt & 269，278，274 & 75.17\%$\pm$5.19pt \\ \hline
+    ⑤蒸留（端数あり） & 92.33\%$\pm$9.96pt & 282，232，281 & 67.75\%$\pm$29.88pt \\ \hline
+    ⑤蒸留（端数除外） & 98.03\%$\pm$0.73pt & 283，282，279 & 83.42\%$\pm$2.85pt \\ \hline
+    B（4B画像部分） & 98.03\%$\pm$0.80pt & 284，280，280 & 76.54\%$\pm$8.50pt \\ \hline
+    C27B（27B画像部分） & 93.03\%$\pm$0.92pt & 264，269，268 & 66.58\%$\pm$10.85pt \\ \hline
+    付け替え（学習なし） & 43.21\%$\pm$10.30pt & 115，100，157 & 5.71\%$\pm$2.20pt \\ \hline
+    接続層再学習 & 96.17\%$\pm$1.81pt & 279，279，270 & 77.62\%$\pm$2.44pt \\ \hline
+  \end{tabular}
+
+  \vspace{1mm}
+  {\small ③5エポックの単剤は，A0と①から④の中で最も高かった探索的な観測値であり，優位の根拠ではない．④640画素の固定800枚は，低解像度の入力を拡大した画像を用いたものであり，448画素の条件と同等の比較ではない．}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[
+      width=5.6cm, height=7.0cm, xbar, bar width=3.8mm,
+      xmin=0, xmax=100, xtick={0,50,100},
+      symbolic y coords={SW,C27,BR,S2,A0,B,S5,Q4}, ytick={Q4,S5,B,A0,S2,BR,C27,SW},
+      yticklabels={4B主条件M（参考）,⑤蒸留（端数除外）,B（4B画像部分）,A0,②（端数除外）,接続層再学習,C27B,付け替え},
+      enlarge y limits=.08, clip=false,
+      tick label style={font=\footnotesize}, label style={font=\footnotesize},
+      axis x line*=bottom, axis y line*=left, xmajorgrids, grid style={gray!20},
+      error bars/x dir=both, error bars/x explicit,
+      error bars/error bar style={black,line width=.8pt},
+      error bars/error mark options={mark size=2.5pt,line width=.8pt}]
+      \addplot[fill=black!35,draw=black,bar shift=0pt] coordinates {(99.5354,Q4) +- (0.4023,0)};
+      \addplot[fill=black!12,draw=black,bar shift=0pt] coordinates {(98.0256,S5) +- (0.7253,0) (98.0256,B) +- (0.8047,0) (96.2834,A0) +- (0.5322,0) (95.3542,S2) +- (0.8047,0) (96.1672,BR) +- (1.8105,0) (93.0314,C27) +- (0.9219,0) (43.2056,SW) +- (10.295,0)};
+      \node[anchor=west,font=\footnotesize] at (axis cs:101.5,Q4) {99.54};
+      \node[anchor=west,font=\footnotesize] at (axis cs:101.5,S5) {98.03　$p=0.0215,\ 0.0156,\ 0.0963$（対②）};
+      \node[anchor=west,font=\footnotesize] at (axis cs:101.5,B) {98.03};
+      \node[anchor=west,font=\footnotesize] at (axis cs:101.5,A0) {96.28};
+      \node[anchor=west,font=\footnotesize] at (axis cs:101.5,S2) {95.35};
+      \node[anchor=west,font=\footnotesize] at (axis cs:101.5,BR) {96.17　$p=0.180,\ 1.000,\ 0.0414$（対B）};
+      \node[anchor=west,font=\footnotesize] at (axis cs:101.5,C27) {93.03};
+      \node[anchor=west,font=\footnotesize] at (axis cs:101.5,SW) {43.21　$p<10^{-30}$（対B，3回とも）};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{0.8Bの構成別の単剤正解率（\%，内部開発評価画像287枚）と，McNemar検定の$p$値（シード42，43，44の順）．横線は3回の学習の標本標準偏差を表す．$p$値を示さない構成は，この図では検定を行っていない．}
+  \label{fig:small_models}
+\end{figure}
+
+4Bの主条件M（99.54\%）には，0.8Bのどの構成も届かなかった．
+0.8B全体を学習したA0は96.28\%，②（端数除外）は95.35\%であり，4Bの画像部分を接続したBと⑤蒸留（端数除外）は98.03\%であった．
+固定800枚のTop-N方式は，主条件Mの81.63\%に対し，⑤蒸留（端数除外）が83.42\%，A0が80.21\%，Bが76.54\%であり，構成による差とシードによる差が大きかった．
+
+同じ287枚と固定800枚（Top-N方式の画像単位の正誤）について，正確McNemar検定を乱数シードごとに行った．
+固定800枚の800画像は，内部開発評価画像を再利用して作った合成画像であり，画像どうしが独立でないため，$p$値は小さく出やすい．
+①，③，④は，単剤287枚で一貫した改善を示さなかった（①とA0，④と②の比較は3回とも有意差なし，③1エポックと②（端数あり）はシード42だけ，③5エポックと②はシード44だけが有意）．
+
+⑤蒸留と②を，ともに端数除外で比べると，単剤はシード42と43で有意（$p=0.0215$，0.0156）であり，シード44は有意でなかったが（$p=0.0963$），3回とも⑤の方が多く正解した．
+固定800枚のTop-Nは，3回とも有意（$p=5.72\times10^{-19}$，$2.25\times10^{-24}$，$1.96\times10^{-11}$）で，⑤の方が多く正解した．
+⑤蒸留（端数あり）は，シード43だけが232/287に低下し，3回の平均が92.33\%$\pm$9.96ポイントになったが，端数除外の学習し直しではシード43は282/287に戻り，3回の平均は98.03\%$\pm$0.73ポイントになった（端数あり・なしのシード43の比較は$p=1.78\times10^{-15}$）．
+ただし，これは学習し直して低下しなかった1例であり，崩れた原因が端数の更新であると確定したわけではなく，偶然や他の条件の違いによる可能性が残る．
+
+Bの画像部分と接続層に，⑤蒸留の言語部分を学習なしでつなぐと，単剤は平均43.21\%$\pm$10.30ポイント，固定800枚のTop-Nは平均5.71\%となり，Bと⑤蒸留（端数除外）のどちらに対しても，3回とも有意に低かった（いずれも$p<10^{-30}$）．
+Bの接続層はBの言語部分と一緒に学習したもので，⑤蒸留の言語部分はその学習に関わっていないため，この結果は，接続層を学習し直さずに言語部分だけを換えると使えないことを示すにとどまる．
+接続層だけを学習し直すと，単剤は平均96.17\%$\pm$1.81ポイントに回復し，⑤蒸留（端数除外）およびA0との比較は3回とも有意差がなく，Bとの比較はシード44だけが有意（$p=0.0414$）でBの方が多く正解した．
+
+画像部分については，0.8Bの言語部分には4Bの画像部分が合っていたと考えた．
+27Bは大きさの差が大きく，接続がうまくいかなかったと考えた．
+Bは単剤で98.03\%に達したが，C27Bは93.03\%にとどまった．
+ただし，C27Bの低下の原因は調べておらず，B，C27Bは検定を行っていない．
+蒸留は，0.8Bを98\%台まで上げたが，4Bの99.54\%には届かなかった．
+スマートフォンで完結させる道として，蒸留は有望と考えた．
+ただし，蒸留のシード43の崩れと，端数除外による回復は1例であり，原因は未確定である．
+
+\subsection{iPhone実機での動作確認}\label{sec:iphone}
+
+薬剤部からは，スマートフォンだけで完結する方がよいという要望があった．
+そこで，学習した0.8BのモデルをiPhoneのアプリに組み込み，端末上で薬剤名が出力されるかを確認した．
+実機はiPhone 15 Pro Max（iOS 26.6.2）であり，モデルはBF16のまま，量子化せずに組み込んだ．
+アプリは，OpenCVで包装を切り抜き，背景除去と向き補正を行ったあと，448$\times$448画素の黒背景に整え，端末上のモデルで薬剤名を生成する．
+複数薬剤では，第\ref{sec:zero_gap_method}節の固定800枚の評価で用いた領域の検出方式を移植し，Top-N方式（Nは1から10）とTop-10方式を選べる．
+
+最初に，0.8Bで41薬剤を学習したモデル（A0のシード42）を組み込み，次に，Bのシード43（4Bの画像部分，新しい接続層，0.8Bの言語部分からなる）を組み込んだ．
+表\ref{tab:iphone}に確認結果を示す．
+最初に組み込んだ版の画面を図\ref{fig:iphone}に示す．
+単体の画像でも，Top-10方式の3薬剤の画像でも，表示された薬剤名は正解ラベルと一致した．
+
+\begin{table}[htbp]
+  \centering
+  \caption{iPhone 15 Pro Maxでの動作確認の結果（BF16，量子化なし）}
+  \label{tab:iphone}
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{|>{\raggedright\arraybackslash}p{2.6cm}|>{\raggedright\arraybackslash}p{4.4cm}|>{\raggedright\arraybackslash}p{4.4cm}|>{\raggedright\arraybackslash}p{2.6cm}|}
+    \hline
+    組み込んだモデル & 入力 & 結果 & 処理時間 \\ \hline
+    A0のシード42 & 単体の画像1枚 & 正解ラベルと一致（クエン酸第一鉄Na錠50mg） & 3.4秒 \\ \hline
+    A0のシード42 & Top-10方式，3薬剤の画像1枚 & 3薬剤とも正解ラベルと一致 & 合計7.5秒 \\ \hline
+    Bのシード43 & 既存の単剤画像10枚 & 10枚とも一致 & 中央値3.891秒 \\ \hline
+    Bのシード43 & Top-N方式（N=3），3領域 & 3領域を判定 & 合計8.793秒 \\ \hline
+    Bのシード43 & Top-10方式，12領域の確認用画像 & 10領域を選び，全て回答を生成 & 合計25.799秒 \\ \hline
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{minipage}[t]{0.29\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{figures_261031/iphone_single.jpg}\\[1mm]
+    {\small （a）単体の画像1枚}
+  \end{minipage}
+  \hspace{0.05\linewidth}
+  \begin{minipage}[t]{0.29\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{figures_261031/iphone_top10.jpg}\\[1mm]
+    {\small （b）Top-10方式の3薬剤の画像1枚}
+  \end{minipage}
+  \caption{iPhone実機の画面（0.8BのA0のシード42（実験記録の106番）を組み込んだ版，2026年10月7日）．（a）は単体の画像1枚（処理時間3.4秒），（b）はTop-10方式の3薬剤の画像1枚（合計7.5秒）の推論結果である．表\ref{tab:iphone}のBのシード43を組み込んだ版とは別の版の画面である．}
+  \label{fig:iphone}
+\end{figure}
+
+これらは，少数の既存画像を用いた動作確認であり，精度の評価ではない．
+新しく撮影した画像での評価，未知薬剤の保留，長時間使用したときの発熱は確かめておらず，複数薬剤の画像は実写から作った合成画像である．
+実装は，写真を外部のサーバーへ送らず，端末上で推論する（通信を遮断して動かす確認は行っていない）．
+
+\subsection{総合考察}\label{sec:discussion}
+
+本報告書が示した単剤正解率は，主結果（主条件M，第\ref{sec:rti_epoch}節），当初の主結果（r16\_a128，第\ref{sec:r16a128_sweep}節），従来の主結果（ver4条件D，第\ref{sec:ver1_v9}節），探索的な最高値（ver6，ver8，ver9，同節）の4つに分けて扱った．
+主結果と当初の主結果は20条件，8条件の結果を確認した後に選び，探索的な最高値も結果を確認した後に選んだのに対し，従来の主結果は実験の開始前に定めた設定である．
+
+条件比較では，量子化，LoRAのランク，係数，学習対象層などを同時に変更しており，個別の要因の効果は分離できなかった．
+LoRAのランクと係数を変えた比較でも，100薬剤の条件どうしの比較でも，3回の学習に共通する有意差は確認できず，41から100薬剤の範囲では，容量を増やす効果は見えなかった．
+ランクを上げて学習するパラメータを増やすよりも，元のモデルを4Bから9Bや27Bに大きくする方がよいと考えた．
+4Bでは，似た薬剤どうしがモデルの中で近くに表され，見分けにくくなって誤りが多くなると考えた．
+
+単剤の主結果である主条件Mは99.54\%$\pm$0.40ポイントであり，LoRAなしや候補を与えないGeminiに対して有意に高かったが，当初の主結果や候補一覧付きGeminiとは有意差がなかった．
+主条件Mは20条件から選んだため，最良の構成とは主張しなかった．
+部分画像を0枚から14枚に増やすと，3回の平均は80.95\%から99.19\%になり，その差は3回とも有意であった．
+効いた要因として，実写の断片に近い見た目を学習で見られるようになったことと，学習画像の枚数が増えたことの両方が考えられるが，この2つは分けられていない．
+RTIの有無は，部分画像の枚数をそろえた比較でも，エポック数をそろえた比較でも，3回そろった差はなかった．
+RTIがほぼ効かなかったのは，実写は片面だけを写すため，表裏を結合した画像が識別時の見た目と違ったためと考えた．
+
+学習薬剤数は，100薬剤まで増やしても既知41薬剤の正解率が単調には変化せず，設定ごとに結果がばらついた．
+1000薬剤では，学習率$2\times10^{-4}$で3回の平均が51.10\%に下がり，この原因は，学習率が大きすぎて学習が不安定になったことと考えた（第\ref{sec:k1000}節）．
+学習率を下げると安定するかは，3回の学習で確かめる必要がある．
+0.8Bでは，4Bの画像部分を接続したBと蒸留（端数除外）が98.03\%に達したが，4Bの99.54\%には届かなかった．
+スマートフォンで完結させる道として，蒸留は有望と考えた（第\ref{sec:small_model}節）．
+
+固定800枚では，Top-10方式の98.75\%に対し，Top-N方式の最高は85.25\%にとどまった．
+Top-10方式では正解の薬剤がほぼ候補に含まれていたため，正解は候補に入っているものの順位の付け方が悪く，正しい候補が$N$位より後ろに回ったことが，正解率を下げた主な原因と考えた．
+信頼ゲートは，どちらのモデルでも未知薬剤への危険通過を0件にできなかった．
+未知薬剤の種類を増やし，学習した薬剤と名前や見た目が似ている薬剤など，どのような薬剤で誤回答しやすいかを調べる必要があると考えた．
+推論は手元のGPUで実行でき，iPhone上でも動作したため，画像を外部のサービスへ送らずに使える設計であり，この点に意味があると考えた．
+
+\subsection{評価範囲と注意点}\label{sec:limitations}
+
+今回の評価の範囲と，結果を解釈する際の主な注意点は次の3点である．
+
+\begin{itemize}
+\setlength{\itemsep}{0pt}
+  \item {\bf 評価対象の薬剤}：評価対象は41薬剤に限られた．1000薬剤の学習でも，評価したのは既知の41薬剤であり，追加した959薬剤の識別性能は評価しておらず，そのラベルは画像との対応を確認していない．
+  \item {\bf 評価画像}：評価に用いた287枚は条件検討に反復使用し，条件を決めた後に別の写真で確認する評価は行わなかった．主条件Mも20条件を同じ287枚で比べて選んだため，選んだ影響が残った．画像は2026年4月に撮影したものに限られた．
+  \item {\bf 学習の回数と複数薬剤}：主結果は3回の学習で評価したが，ver1からver9，ver4条件D，信頼ゲート，学習率$5\times10^{-5}$の1000薬剤の学習は1回であり，ばらつきを評価しなかった．固定800枚はタイル合成画像で287枚と独立でなく，実写の複数薬剤画像は確かめなかった．
+\end{itemize}
+
+%----------------------------------------------------------------------
+\clearpage
+\section{結論・今後の課題}\label{sec:conclusion}
+%----------------------------------------------------------------------
+
+\subsection{結論}
+
+本研究では，各薬剤の表裏各1枚の収集画像を拡張して学習し，完品や断片のPTP包装の実写画像から薬剤名を識別できるようにすることを目的とした．
+この目的に対し，Webから集めた表裏のフルシート画像からRTIと部分画像を生成し，画像拡張を適用してQwen3.5-4BをLoRAで追加学習した．
+大学病院薬剤部で撮影した41薬剤の内部開発評価画像287枚を用いて，単剤正解率を評価した．
+さらに，部分画像とRTIの寄与，学習薬剤数，モデルの小型化も調べた．
+
+単剤の主結果である主条件Mは，3回の学習の平均で99.54\%であった．
+各回の正解数は287枚中287枚，285枚，285枚であった．
+完品29枚は3回とも全て正解し，断片258枚では258枚，256枚，256枚に正解した．
+この条件は20条件を同じ287枚で比較して選んだため，高めに出ている可能性がある（第\ref{sec:rti_epoch}節）．
+LoRAなしのQwen3.5-4Bは287枚中3枚に正解し，従来の主結果ver4条件Dの280枚より有意に低かった．
+当初の主結果r16\_a128は，Geminiの短文条件（238枚）に対して3回とも有意に高かった．
+候補一覧付きのGeminiの283枚とは，有意差がなかった．
+部分画像を0枚から14枚に増やすと，平均正解率は80.95\%から99.19\%に上がり，その差は3回とも有意であった．
+RTIの上積みは，3回そろっては確認できなかった．
+学習薬剤数を100薬剤に増やすと，正解率は96.75\%であった．1000薬剤に増やすと，学習率$2\times10^{-4}$で51.10\%に下がった．
+学習率を$5\times10^{-5}$にした1回の学習では，lossが急増せず88.15\%であった．
+0.8Bでは，4Bの画像部分を接続した条件と，蒸留を用いた条件が98.03\%に達したが，4Bには届かなかった．
+4Bの画像部分を接続した0.8Bのモデルは，iPhone上で動作した．
+固定800枚では，Top-10方式が最高790/800，Top-N方式が最高682/800であった．
+信頼ゲートでは，未知薬剤への危険通過を0件にできなかった．
+
+表\ref{tab:achievement}に，5つの研究課題ごとの結果と達成度を示す．
+41薬剤については，完品と断片を含めて，目的を達成した．
+ただし，評価した薬剤は41種に限られ，条件の選択にも同じ287枚を用いた．
+学習薬剤数を1000に増やしたときは正解率を保てず，0.8Bは4Bに届かなかった．
+また，実写の複数薬剤画像の識別と未知薬剤への回答保留は，課題として残った．
+
+\begin{table}[htbp]
+  \centering
+  \caption{研究課題ごとの結果と達成度}
+  \label{tab:achievement}
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{|p{3.6cm}|p{6.6cm}|p{3.8cm}|}
+    \hline
+    研究課題 & 結果 & 達成度 \\ \hline
+    ①表裏各1枚だけで完品と断片を識別 & 主条件M 287/285/285．完品29枚は3回とも全正解，断片258/256/256 & 41薬剤・内部開発評価画像の範囲で達成 \\ \hline
+    ②追加学習しないモデルより正確か & LoRAなし3/287は，ver4条件D（280/287）より有意に低い．当初の主結果r16\_a128は，Gemini短文238/287に3回とも有意に高い．候補一覧Gemini283/287とは有意差なし & 候補を与えない汎用モデルに対して達成．候補一覧とは差が見えず \\ \hline
+    ③部分画像とRTIの寄与 & 部分画像0→14枚で80.95→99.19\%（3回の学習とも有意）．RTIの上積みは確認できず & 部分画像の効果を確認．学習量の効果とは分けられていない \\ \hline
+    ④学習薬剤を増やす & 100種96.75\%，1000種51.10\%．学習率$5\times10^{-5}$で88.15\%（1回） & 未達 \\ \hline
+    ⑤モデルを小さくする & 0.8Bで98.03\%（画像部分交換・蒸留），4Bに届かず．iPhoneで動作 & 一部達成 \\ \hline
+  \end{tabular}
+\end{table}
+
+部分画像が効いた理由は，実写の断片に近い見た目を学習で見られるようになったことと，学習画像の枚数が増えたことの両方が考えられ，この2つは分けられなかった．
+RTIがほぼ効かなかったのは，実写は片面だけを写すため，表裏を結合した画像が識別時の見た目と違ったためと考えた．
+LoRAによる追加学習で正解率が上がったのは，印字の文字と包装の見た目を薬剤名と結びつけ，薬剤名だけを答える答え方も学んだためと考えた．
+1000薬剤で正解率が下がったのは，学習率が大きすぎて学習が不安定になったためと考えた．
+ただし，学習率を下げた学習は1回だけであり，確かめる必要がある．
+0.8Bでは，4Bの画像部分が0.8Bの言語部分に合っており，蒸留はスマートフォンで完結させる道として有望と考えた．
+複数薬剤で正解率が低かったのは，正しい候補が$N$位より後ろに回ったことが主な原因と考えた．
+
+本研究では，専用の撮影機材を使わず，Webから集めた少ない収集画像でモデルを学習できた．
+これにより，41薬剤の範囲では，多数の画像を撮影しなくても識別できる見通しを得た．
+推論は手元のGPUで実行でき，iPhone上でも動作した．
+そのため，画像を外部サービスへ送らずに使える設計であり，この点に意義があると考えた．
+iPhoneで動かしたのは，薬剤部からスマートフォンで完結する方がよいという要望があったためである．
+ただし，iPhoneでは動作を確認しただけである（第\ref{sec:iphone}節）．
+また，作業時間の削減は測定しなかった．
+
+\subsection{今後の課題}
+
+第一の課題は，600薬剤で正解率を保つことである．
+600薬剤で近畿大学病院に持ち込まれる持参薬の約8割をカバーできるため，対象を1000薬剤から600薬剤とする．
+学習率を下げた学習は1回だけであり，まず学習率$5\times10^{-5}$で3回学習して確かめる必要がある．
+さらに，元のモデルを4Bから9Bや27Bに大きくして比べる必要がある．
+追加した薬剤については，学習に使わない実写画像で評価する必要がある．
+第二の課題は，0.8Bを4Bに近づけることである．
+蒸留を中心に進め，画像部分の交換と組み合わせられるかを調べる必要がある．
+第三の課題は，未知薬剤への回答保留である．
+学習した薬剤と名前や見た目が似ている薬剤も含めて未知薬剤の種類を増やし，誤回答しやすい薬剤を調べる必要がある．
+第四の課題は，実写の複数薬剤画像の識別である．
+複数の薬剤を実際に並べて撮影した写真（2，4，8，10薬剤を各25枚，計100枚）で評価する必要がある．
+
+\clearpage
+\section*{謝辞}
+\addcontentsline{toc}{section}{謝辞}
+
+本研究の遂行にあたり，多大なご指導とご助言を賜った森山真光准教授に，心より感謝する．
+また，本研究で用いた薬剤画像の撮影にご協力いただくとともに，薬剤鑑別に関する貴重なご助言を賜った共同研究者である近畿大学病院薬剤部の皆様，ならびに木村裕一教授に深く感謝する．
+
+\clearpage
+\addcontentsline{toc}{section}{参考文献}
+
+\begingroup
+\raggedright
+\bibliographystyle{junsrt}
+\bibliography{261031}
+\endgroup
+
+\end{document}
